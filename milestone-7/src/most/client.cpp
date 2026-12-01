@@ -2,10 +2,18 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "most/client.hpp"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <vector>
+
+#ifdef NBT_MOST_BRIDGE
+#include "nbt/most_wire.h"   // NBT Manager's `most` bridge records (the SDK's copy)
+#endif
 
 namespace nbt {
 namespace most {
@@ -43,7 +51,7 @@ const char* linkStateName(LinkState s) {
 Client::Client()
     : nKeys_(0), nListeners_(0), nRegListeners_(0), nSendKeys_(0), tap_(NULL), tapUser_(NULL), infoTap_(NULL), infoTapUser_(NULL), started_(false), requiredOk_(true), rawLog_(false), stage_(0), routedNonNormalLogged_(0), state_(kDetached),
       attached_(false), answered_(false), clientId_(kClientRefused), deviceId_(0), haveComm_(false), comm_(0),
-      commOkSeen_(false), longestWindowMs_(0), lastHealthMs_(0) {
+      commOkSeen_(false), longestWindowMs_(0), lastHealthMs_(0), bridgeFd_(-1), bridgeRequest_(0), bridgeDropped_(0) {
     name_[0] = 0;
     memset(firstSeen_, 0, sizeof(firstSeen_));
     memset(&total_, 0, sizeof(total_));
@@ -128,6 +136,7 @@ bool Client::start(const char* clientName) {
     }
     snprintf(name_, sizeof(name_), "%s", clientName);
     lastHealthMs_ = nowMs();
+    if (startBridge()) return true;
     dsi_.setQuiet(!rawLog_);
     dsi_.setQuietTx(!rawLog_);
     dsi_.setCallbacks(&Client::attachedTramp, &Client::dataTramp, this);
@@ -202,6 +211,7 @@ bool Client::notify(DsiClient* c, uint32_t attr) {
 // The DSI library's comment says a send belongs on the connection thread. Sending from another thread, with one lock
 // around every send, is what tools/hud_probe did on the car, and the cluster answered every call.
 bool Client::send(const Msg& m) {
+    if (bridgeFd_ >= 0) return sendBridge(m);
     bool allowed = false;
     uint16_t key = registryKey(m.fblock, m.inst);
     for (int i = 0; i < nSendKeys_; ++i)
@@ -327,6 +337,10 @@ void Client::onMessage(const uint8_t* p, uint32_t len) {
         pthread_mutex_unlock(&lock_);
         return;
     }
+    onView(m);
+}
+
+void Client::onView(View& m) {
     m.rxMs = nowMs();
     MsgClass c = classify(m);
     bool wanted = router_.wants(m);
@@ -390,6 +404,188 @@ void Client::logHealth() {
            t.routed - l.routed, t.routedNonNormal - l.routedNonNormal, t.joined - l.joined, t.segLost - l.segLost,
            t.bad - l.bad, longest, t.sent - l.sent, t.sendRefused - l.sendRefused, linkStateName(st), commText, client, dev);
 }
+
+// ---- NBTFoundry: NBT Manager's `most` bridge (NBT_MOST_BRIDGE) ----------------------------------------------------
+// The host speaks to the MOST server for this process and relays records over a datagram socket (one record per
+// datagram, little-endian, nbt/most_wire.h). What it sends maps onto this client's own state:
+//   STATE     the link: detached, registering, refused, comm-lost or up, and this client's address while up
+//   REGISTRY  which device hosts which function block, as the DSI attribute gives it
+//   MESSAGE   a message an `rx` rule of the package lets through: whole (the host joins segments; transmit status is
+//             not relayed), flagged when it came without transmission information
+//   RESULT    the answer to each SEND (refusals counted as refused sends)
+// Without the build flag, or without NBT_MOST_FD, nothing here runs and the client opens DSI as always.
+
+#ifdef NBT_MOST_BRIDGE
+
+bool Client::startBridge() {
+    const char* e = getenv("NBT_MOST_FD");
+    if (!e || !*e) return false;
+    char* end = NULL;
+    long fd = strtol(e, &end, 10);
+    if (!end || *end || fd < 3 || fd > 1023 || fcntl((int)fd, F_GETFD) < 0) {
+        printf("[MOST] NBT_MOST_FD=%s is no open descriptor: DSI instead\n", e);
+        return false;
+    }
+    bridgeFd_ = (int)fd;
+    (void)fcntl(bridgeFd_, F_SETFD, FD_CLOEXEC);   // not for the programs the daemon starts
+    pthread_t tid;
+    if (pthread_create(&tid, NULL, &Client::bridgeTramp, this) != 0) {
+        printf("[MOST] no thread for NBT Manager's bridge: DSI instead\n");
+        bridgeFd_ = -1;
+        return false;
+    }
+    pthread_detach(tid);
+    printf("[MOST] client %s through NBT Manager's bridge (fd %d): the manager registers it and its device controls "
+           "(%d keys here, the package's own there)\n", name_, bridgeFd_, nKeys_);
+    return true;
+}
+
+void* Client::bridgeTramp(void* self) {
+    static_cast<Client*>(self)->bridgeLoop();
+    return NULL;
+}
+
+void Client::bridgeLoop() {
+    static uint8_t record[NBT_MOST_WIRE_RECORD_MAX];
+    // A datagram socket has no end: the host lives as long as this process. Only an error ends the loop.
+    for (;;) {
+        ssize_t n = recv(bridgeFd_, record, sizeof(record), 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) break;
+        if (n > 0) onBridgeRecord(record, (size_t)n);
+    }
+    printf("[MOST] NBT Manager's bridge failed: %s\n", strerror(errno));
+    pthread_mutex_lock(&lock_);
+    attached_ = false;
+    answered_ = false;
+    updateStateLocked();
+}
+
+void Client::onBridgeRecord(const uint8_t* p, size_t n) {
+    switch (nbt_most_wire_type(p, n)) {
+        case NBT_MOST_WIRE_STATE: {
+            nbt_most_wire_state st;
+            if (nbt_most_wire_decode_state(p, n, &st) != 0) break;
+            if (st.dropped != bridgeDropped_) {
+                printf("[MOST] the bridge dropped %u records so far\n", st.dropped);
+                bridgeDropped_ = st.dropped;
+            }
+            pthread_mutex_lock(&lock_);
+            attached_ = st.link != NBT_MOST_LINK_DETACHED;
+            answered_ = st.link >= NBT_MOST_LINK_REFUSED;
+            clientId_ = st.link >= NBT_MOST_LINK_COMM_LOST ? 1u : kClientRefused;
+            deviceId_ = st.address;
+            haveComm_ = st.link >= NBT_MOST_LINK_COMM_LOST;
+            comm_ = st.link == NBT_MOST_LINK_UP ? kCommStateOk : 0;
+            commOkSeen_ = haveComm_;
+            updateStateLocked();
+            return;
+        }
+        case NBT_MOST_WIRE_REGISTRY: {
+            static nbt_most_wire_entry entries[NBT_MOST_WIRE_REGISTRY_MAX];
+            long count = nbt_most_wire_decode_registry(p, n, entries, NBT_MOST_WIRE_REGISTRY_MAX);
+            if (count < 0) break;
+            std::vector<RegistryEntry> reg((size_t)count);
+            for (long i = 0; i < count; ++i) {
+                reg[i].address = entries[i].address;
+                reg[i].key = entries[i].key;
+            }
+            for (int i = 0; i < nRegListeners_; ++i) regListeners_[i].cb(reg, regListeners_[i].user);
+            return;
+        }
+        case NBT_MOST_WIRE_MESSAGE: {
+            nbt_most_wire_message w;
+            if (nbt_most_wire_decode_message(p, n, &w) != 0) break;
+            if (w.dropped != bridgeDropped_) {
+                printf("[MOST] the bridge dropped %u records so far\n", w.dropped);
+                bridgeDropped_ = w.dropped;
+            }
+            View m;
+            memset(&m, 0, sizeof(m));
+            m.txType = 1;
+            m.varTag = (w.flags & NBT_MOST_FLAG_NO_INFO) ? 1 : 2;   // classify(): noinfo, else normal
+            m.dst = w.dst;
+            m.src = w.src;
+            m.fblock = w.fblock;
+            m.inst = w.inst;
+            m.fkt = w.fkt;
+            m.op = w.op;
+            m.hdrTag = w.tag;
+            m.data = w.data;
+            m.len = w.length;
+            onView(m);
+            return;
+        }
+        case NBT_MOST_WIRE_RESULT: {
+            nbt_most_wire_result r;
+            if (nbt_most_wire_decode_result(p, n, &r) != 0) break;
+            if (r.code == NBT_MOST_SENT) return;
+            pthread_mutex_lock(&lock_);
+            ++total_.sendRefused;
+            --total_.sent;
+            unsigned refused = total_.sendRefused;
+            pthread_mutex_unlock(&lock_);
+            if (refused <= 5 || refused % 100 == 0)
+                printf("[MOST] the bridge refused send #%u: code %u\n", r.request, (unsigned)r.code);
+            return;
+        }
+        default:
+            break;
+    }
+    pthread_mutex_lock(&lock_);
+    ++total_.bad;
+    pthread_mutex_unlock(&lock_);
+}
+
+// The same checks as over DSI; the host checks the package's `tx` rules, the destination and the rate again, and
+// answers with a RESULT.
+bool Client::sendBridge(const Msg& m) {
+    bool allowed = false;
+    uint16_t key = registryKey(m.fblock, m.inst);
+    for (int i = 0; i < nSendKeys_; ++i)
+        if (sendKeys_[i] == key) allowed = true;
+    bool shape = m.opType <= kOpStartAck && m.dst >= 0x0100 && m.dst <= 0x0FFF && m.data.size() <= NBT_MOST_WIRE_DATA_MAX;
+    pthread_mutex_lock(&lock_);
+    bool up = started_ && state_ == kUp;
+    uint32_t request = ++bridgeRequest_;
+    if (!allowed || !shape || !up) {
+        ++total_.sendRefused;
+        pthread_mutex_unlock(&lock_);
+        return false;
+    }
+    pthread_mutex_unlock(&lock_);
+    nbt_most_wire_message w;
+    memset(&w, 0, sizeof(w));
+    w.op = m.opType;
+    w.dst = m.dst;
+    w.fblock = m.fblock;
+    w.inst = m.inst;
+    w.fkt = m.fkt;
+    w.tag = m.hdrTag;
+    w.request = request;
+    w.data = m.data.empty() ? NULL : &m.data[0];
+    w.length = m.data.size();
+    uint8_t record[NBT_MOST_WIRE_RECORD_MAX];
+    long n = nbt_most_wire_encode_message(NBT_MOST_WIRE_SEND, &w, record, sizeof(record));
+    pthread_mutex_lock(&sendLock_);
+    bool ok = n > 0 && ::send(bridgeFd_, record, (size_t)n, 0) == (ssize_t)n;
+    pthread_mutex_unlock(&sendLock_);
+    pthread_mutex_lock(&lock_);
+    if (ok) ++total_.sent;
+    else ++total_.sendRefused;
+    pthread_mutex_unlock(&lock_);
+    return ok;
+}
+
+#else
+
+bool Client::startBridge() { return false; }
+void* Client::bridgeTramp(void*) { return NULL; }
+void Client::bridgeLoop() {}
+void Client::onBridgeRecord(const uint8_t*, size_t) {}
+bool Client::sendBridge(const Msg&) { return false; }
+
+#endif
 
 } // namespace most
 } // namespace nbt

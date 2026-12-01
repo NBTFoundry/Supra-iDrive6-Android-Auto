@@ -88,6 +88,9 @@ public:
 
     // Opens DSI for the registered consumers; failures reported above do not block it. No consumers is a no-op.
     // False on DSI open failure or a repeated start.
+    // NBTFoundry (built with NBT_MOST_BRIDGE): when NBT Manager names its `most` socket in NBT_MOST_FD, the client runs
+    // over it instead of DSI. The manager's host registers, subscribes and registers the device controls the package
+    // declares (its docs/most-bridge.md); routes, sends and listeners work as with DSI.
     bool start(const char* clientName);
 
     LinkState state() const;
@@ -111,6 +114,12 @@ private:
     void onDetached();
     void onData(DsiClient* c, uint32_t id, const uint8_t* p, uint32_t len);
     void onMessage(const uint8_t* p, uint32_t len);
+    void onView(View& m);             // a parsed message: tap, segments, routes, counters
+    bool startBridge();               // NBT_MOST_BRIDGE: NBT_MOST_FD, else false (DSI then)
+    static void* bridgeTramp(void* self);
+    void bridgeLoop();
+    void onBridgeRecord(const uint8_t* p, size_t n);
+    bool sendBridge(const Msg& m);
     void noteFirst(const View& m, MsgClass c, bool wanted);
     LinkState deriveStateLocked() const;
     void updateStateLocked();         // call with lock_ held: unlocks it, then tells the listeners about a change
@@ -143,6 +152,11 @@ private:
     Reassembler reassembler_;
     unsigned firstSeen_[kNoInfo + 1];
     unsigned routedNonNormalLogged_;
+
+    // NBT_MOST_BRIDGE: the manager's socket (-1 without), and the number of the last SEND.
+    int bridgeFd_;
+    uint32_t bridgeRequest_;
+    uint32_t bridgeDropped_;
 
     // Held around every DSI send, so send() from another thread never interleaves with the callback thread's.
     pthread_mutex_t sendLock_;
