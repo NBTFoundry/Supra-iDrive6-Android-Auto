@@ -35,6 +35,8 @@
 namespace nbt {
 namespace most {
 
+class Bridge;   // NBTFoundry: NBT Manager's `most` socket instead of DSI (most/bridge.cpp, NBT_MOST_BRIDGE)
+
 // Routing never depends on this: a wrong reading must not stop a consumer. Link state only tells consumers when the
 // messages they were following may have stopped.
 //   kDetached     no connection to the server, or it went away
@@ -104,6 +106,7 @@ public:
     void logHealth();
 
 private:
+    friend class Bridge;
     static void attachedTramp(DsiClient* c, void* self);
     static void detachedTramp(DsiClient* c, void* self);
     static void dataTramp(DsiClient* c, uint32_t type, uint32_t id, uint32_t seq, const uint8_t* p, uint32_t len, void* self);

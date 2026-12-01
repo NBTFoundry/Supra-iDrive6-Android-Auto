@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "most/client.hpp"
+#ifdef NBT_MOST_BRIDGE
+#include "most/bridge.hpp"   // NBTFoundry: NBT Manager's `most` socket instead of DSI
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -128,6 +131,9 @@ bool Client::start(const char* clientName) {
     }
     snprintf(name_, sizeof(name_), "%s", clientName);
     lastHealthMs_ = nowMs();
+#ifdef NBT_MOST_BRIDGE
+    if (Bridge::start(*this)) return true;
+#endif
     dsi_.setQuiet(!rawLog_);
     dsi_.setQuietTx(!rawLog_);
     dsi_.setCallbacks(&Client::attachedTramp, &Client::dataTramp, this);
@@ -202,6 +208,9 @@ bool Client::notify(DsiClient* c, uint32_t attr) {
 // The DSI library's comment says a send belongs on the connection thread. Sending from another thread, with one lock
 // around every send, is what tools/hud_probe did on the car, and the cluster answered every call.
 bool Client::send(const Msg& m) {
+#ifdef NBT_MOST_BRIDGE
+    if (Bridge::active(*this)) return Bridge::send(*this, m);
+#endif
     bool allowed = false;
     uint16_t key = registryKey(m.fblock, m.inst);
     for (int i = 0; i < nSendKeys_; ++i)
