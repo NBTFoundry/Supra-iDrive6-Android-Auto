@@ -29,6 +29,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "nbt_paths_managed.hpp"   // NBTFoundry: an app manager's folder over both installs (managed())
 
 #define NBT_PKG_ID        "com.github.sq00ky.android-auto"
 #define NBT_PKG_APP_DIR   "/var/opt/nbtapp/apps/" NBT_PKG_ID
@@ -79,14 +80,15 @@ inline void initPaths(const char* argv0) { setPackaged(pathIsPackaged(argv0)); }
 // iDrive app: from the daemon it would start.
 inline void initPathsForApp() { setPackaged(daemonExecutableIn(NBT_PKG_APP_DIR)); }
 
-inline const char* appDir() { return packaged() ? NBT_PKG_APP_DIR : NBT_HAND_APP_DIR; }
-inline const char* dataDir() { return packaged() ? NBT_PKG_DATA_DIR : NBT_HAND_DATA_DIR; }
-inline const char* confDir() { return packaged() ? NBT_PKG_DATA_DIR : NBT_HAND_APP_DIR; }
+inline const char* appDir() { return managed() ? managedDir() : packaged() ? NBT_PKG_APP_DIR : NBT_HAND_APP_DIR; }
+inline const char* dataDir() { return managed() ? managedDir() : packaged() ? NBT_PKG_DATA_DIR : NBT_HAND_DATA_DIR; }
+inline const char* confDir() { return managed() ? managedDir() : packaged() ? NBT_PKG_DATA_DIR : NBT_HAND_APP_DIR; }
 // The daemon's whole path (a literal, so it can stand in a spawn argv for as long as needed).
 inline const char* daemonPath() {
+    if (managed()) return managedPath(NBT_DAEMON_NAME);
     return packaged() ? NBT_PKG_APP_DIR "/" NBT_DAEMON_NAME : NBT_HAND_APP_DIR "/" NBT_DAEMON_NAME;
 }
-inline const char* installName() { return packaged() ? "package install" : "hand install"; }
+inline const char* installName() { return managed() ? "managed install" : packaged() ? "package install" : "hand install"; }
 
 // <dir>/<name> in a buffer of its own, for one call: fopen(nbt::dataFile("spp-model").c_str(), "r"). Use c_str()
 // for printf as well: the object itself must not go through "...".
@@ -130,6 +132,7 @@ inline bool flagText(const char* name, char* out, size_t n) {
 // Make the data dir before writing into it (EEXIST is fine). For a package its parents too, in case the agent has not
 // made them yet; a hand install only ever made /var/opt/aa itself.
 inline void makeDataDir() {
+    if (managed()) return;   // NBTFoundry: the manager's folder exists and is not ours to make
     if (packaged()) {
         mkdir("/var/opt/nbtapp", 0755);
         mkdir("/var/opt/nbtapp/data", 0755);
