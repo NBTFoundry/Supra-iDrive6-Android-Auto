@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 NBTFoundry
+// NBTFoundry: the seams' headers, included before every NBT-AAD source by NBTFoundry's build
+// (-include, nf-android-auto's Makefile), so that NBT-AAD's own files carry no include lines of ours
+// and a move to its next release does not conflict on them. Generated from the hooks; one line each.
+#ifndef NBTFOUNDRY_SEAMS_HPP
+#define NBTFOUNDRY_SEAMS_HPP
+#ifdef __cplusplus
+#include "nbt_paths_managed.hpp"
+#endif
+#endif
