@@ -7,5 +7,8 @@
 #define NBTFOUNDRY_SEAMS_HPP
 #ifdef __cplusplus
 #include "nbt_paths_managed.hpp"
+#ifdef NBT_MOST_BRIDGE
+#include "most/bridge.hpp"
+#endif
 #endif
 #endif

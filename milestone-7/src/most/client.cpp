@@ -128,6 +128,9 @@ bool Client::start(const char* clientName) {
     }
     snprintf(name_, sizeof(name_), "%s", clientName);
     lastHealthMs_ = nowMs();
+#ifdef NBT_MOST_BRIDGE
+    if (Bridge::start(*this)) return true;
+#endif
     dsi_.setQuiet(!rawLog_);
     dsi_.setQuietTx(!rawLog_);
     dsi_.setCallbacks(&Client::attachedTramp, &Client::dataTramp, this);
@@ -211,6 +214,9 @@ uint32_t Client::identityEpoch() const {
 bool Client::send(const Msg& m) { return sendGuarded(m, NULL, NULL); }
 
 bool Client::sendGuarded(const Msg& m, SendGuard guard, void* user) {
+#ifdef NBT_MOST_BRIDGE
+    if (Bridge::active(*this)) return Bridge::send(*this, m, guard, user);
+#endif
     if (guard) pthread_mutex_lock(&sendLock_);
     bool allowed = false;
     uint16_t key = registryKey(m.fblock, m.inst);
