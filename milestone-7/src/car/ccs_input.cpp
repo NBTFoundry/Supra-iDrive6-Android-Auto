@@ -3,6 +3,9 @@
 #include "car/ccs_input.hpp"
 
 #include <stdio.h>
+#ifdef NBT_CONTROLLER_FEED
+#include "car/controller_feed.hpp"   // NBTFoundry seam S8
+#endif
 
 namespace nbt {
 namespace car {
@@ -60,11 +63,16 @@ bool CcsInput::attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb,
         printf(", recon log %s\n", mc.log ? "on (NBT_MFL_LOG=0 silences)" : "off");
     }
 
-    bool ok = client.addRoute(kFBlockController, most::kAny, most::kAny, most::kAny, &CcsInput::controllerTramp, this) &&
+    bool feed = false;   // NBTFoundry seam S8: the controller from NBT Manager instead of its E5 messages
+#ifdef NBT_CONTROLLER_FEED
+    feed = ControllerFeed::attachKeys(cfg, cb, user);
+#endif
+    bool ok = (feed || client.addRoute(kFBlockController, most::kAny, most::kAny, most::kAny, &CcsInput::controllerTramp, this)) &&
               client.addRoute(kFBlockSteeringWheel, most::kAny, kFktPttButton1, most::kOpStatus, &CcsInput::pttTramp, this) &&
               client.addRoute(kFBlockSteeringWheel, most::kAny, most::kAny, most::kAny, &CcsInput::mflTramp, this) &&
               client.addLinkListener(&CcsInput::linkTramp, this);
-    for (size_t i = 0; ok && i < sizeof(kDevCtrlKeys) / sizeof(kDevCtrlKeys[0]); ++i) ok = client.addDevCtrl(kDevCtrlKeys[i]);
+    for (size_t i = 0; ok && i < sizeof(kDevCtrlKeys) / sizeof(kDevCtrlKeys[0]); ++i)
+        if (!feed || kDevCtrlKeys[i] >> 8 != kFBlockController) ok = client.addDevCtrl(kDevCtrlKeys[i]);
     if (!ok) printf("[Knob] no room on the MOST client: knob/keys disabled\n");
     return ok;
 }

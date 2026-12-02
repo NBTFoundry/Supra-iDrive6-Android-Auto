@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,43 @@ struct Link {
     uint32_t dropped;   // the host's count of records it could not deliver, last seen
 };
 Link g_link = { NULL, -1, 0, 0 };
+
+// addSource()'s descriptor, read on the bridge's thread (plain data, set before the thread starts).
+struct Source {
+    int fd;
+    bool (*ready)(void*, bool);
+    void* user;
+};
+Source g_source = { -1, NULL, NULL };
+
+// NBT_MOST_FD as start() takes it: an open descriptor, else -1 (DSI).
+long mostFd() {
+    const char* e = getenv("NBT_MOST_FD");
+    if (!e || !*e) return -1;
+    char* end = NULL;
+    long fd = strtol(e, &end, 10);
+    return end && !*end && fd >= 3 && fd <= 1023 && fcntl((int)fd, F_GETFD) >= 0 ? fd : -1;
+}
+
+// Blocks until the host's socket has a record, reading the source meanwhile. False on an error.
+bool waitRecord() {
+    while (g_source.fd >= 0) {
+        struct pollfd p[2] = { { g_link.fd, POLLIN, 0 }, { g_source.fd, POLLIN, 0 } };
+        if (poll(p, 2, -1) < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (p[1].revents) {
+            const bool ended = (p[1].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0;
+            if (!g_source.ready(g_source.user, ended) || ended) {
+                printf("[MOST] the bridge's other source (fd %d) failed: no longer read\n", g_source.fd);
+                g_source.fd = -1;
+            }
+        }
+        if (p[0].revents) return true;
+    }
+    return true;
+}
 
 void noteDropped(uint32_t dropped) {
     if (dropped == g_link.dropped) return;
@@ -156,6 +194,7 @@ void Bridge::onRecord(Client& c, const uint8_t* p, size_t n) {
 void* bridgeLoop(void*) {
     static uint8_t record[NBT_MOST_WIRE_RECORD_MAX];
     for (;;) {
+        if (!waitRecord()) break;
         ssize_t n = recv(g_link.fd, record, sizeof(record), 0);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0) break;
@@ -169,9 +208,8 @@ void* bridgeLoop(void*) {
 bool Bridge::start(Client& c) {
     const char* e = getenv("NBT_MOST_FD");
     if (!e || !*e || g_link.client) return false;
-    char* end = NULL;
-    long fd = strtol(e, &end, 10);
-    if (!end || *end || fd < 3 || fd > 1023 || fcntl((int)fd, F_GETFD) < 0) {
+    long fd = mostFd();
+    if (fd < 0) {
         printf("[MOST] NBT_MOST_FD=%s is no open descriptor: DSI instead\n", e);
         return false;
     }
@@ -192,6 +230,14 @@ bool Bridge::start(Client& c) {
 }
 
 bool Bridge::active(const Client& c) { return g_link.client == &c; }
+
+bool Bridge::addSource(int fd, bool (*ready)(void*, bool), void* user) {
+    if (fd < 0 || !ready || g_source.fd >= 0 || g_link.client || mostFd() < 0) return false;
+    g_source.ready = ready;
+    g_source.user = user;
+    g_source.fd = fd;
+    return true;
+}
 
 bool Bridge::send(Client& c, const Msg& m) {
     if (!mayCount(c, m)) return false;

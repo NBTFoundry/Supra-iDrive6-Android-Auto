@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "car/input_activity.hpp"
+#ifdef NBT_CONTROLLER_FEED
+#include "car/controller_feed.hpp"   // NBTFoundry seam S8
+#endif
 
 namespace nbt {
 namespace car {
@@ -11,7 +14,11 @@ bool InputActivity::attach(most::Client& client, const CcsConfig& cfg, InputActi
     cb_ = cb;
     user_ = user;
     applyCcsConfig(cfg, dec_);
-    return client.addRoute(0xE5, most::kAny, most::kAny, most::kOpStatus, &InputActivity::controllerTramp, this) &&
+    bool feed = false;   // NBTFoundry seam S8: the controller from NBT Manager instead of its E5 messages
+#ifdef NBT_CONTROLLER_FEED
+    feed = ControllerFeed::attachActivity(cb, user);
+#endif
+    return (feed || client.addRoute(0xE5, most::kAny, most::kAny, most::kOpStatus, &InputActivity::controllerTramp, this)) &&
            client.addRoute(0x15, most::kAny, 0x401, most::kOpStatus, &InputActivity::mflTramp, this) &&
            client.addRoute(0x15, most::kAny, 0xC01, most::kOpStatus, &InputActivity::mflTramp, this) &&
            client.addRoute(0x15, most::kAny, 0x512, most::kOpStatus, &InputActivity::mflTramp, this) &&
