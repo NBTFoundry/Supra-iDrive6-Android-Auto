@@ -10,6 +10,9 @@
 #ifdef NBT_SDK_VIDEO
 #include "video_sdk.hpp"
 #endif
+#ifdef NBT_CONTROLLER_FEED
+#include "car/controller_feed.hpp"
+#endif
 #ifdef NBT_MOST_BRIDGE
 #include "most/bridge.hpp"
 #endif
