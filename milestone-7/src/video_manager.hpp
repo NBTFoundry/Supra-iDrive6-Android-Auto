@@ -15,6 +15,8 @@
 
 namespace nbt {
 
+class SdkVideoHooks;   // NBTFoundry: the NBT App SDK's video decoder (video_sdk.cpp, NBT_SDK_VIDEO)
+
 class VideoManager {
 public:
     VideoManager();
@@ -110,6 +112,7 @@ public:
     void onVideoFrameReceived(uint32_t frame_index, size_t byte_len);
 
 private:
+    friend class SdkVideoHooks;
     // VideoQueueItem and the queue itself: frame_queue.hpp.
 
     static void* workerThreadStub(void* arg);

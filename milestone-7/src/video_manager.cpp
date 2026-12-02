@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "video_manager.hpp"
+#ifdef NBT_SDK_VIDEO
+#include "video_sdk.hpp"   // NBTFoundry: the NBT App SDK's video decoder (seam S7)
+#endif
 #include "log_privacy.hpp"
 #include "nbt_env.hpp"
 #include "car_config.hpp"
@@ -521,6 +524,9 @@ void VideoManager::stop() {
 
     // Reverse order of init(): first the MM-Renderer pipeline (its screen_writer renders into our
     // window group), then the mdev connection, and only then the Screen window/context.
+#ifdef NBT_SDK_VIDEO
+    SdkVideoHooks::close();
+#endif
     if (mmr_lib_) {
         typedef int (*mmr_stop_t)(void*);
         typedef int (*mmr_context_destroy_t)(void*);
@@ -810,6 +816,9 @@ void VideoManager::destroyDecoder() {
 }
 
 bool VideoManager::createDecoder() {
+#ifdef NBT_SDK_VIDEO
+    if (SdkVideoHooks::active()) return SdkVideoHooks::open(*this);
+#endif
     if (!mmr_lib_ || !strm_lib_ || !mmr_cnx_) return false;
     typedef void* (*mmr_connect_t)(const char*);
     typedef void* (*mmr_context_create_t)(void*, const char*, uint32_t, uint32_t);
@@ -1246,6 +1255,9 @@ void VideoManager::fixCarPlayLayer() {
 // touches the screen (setVisible() runs 3-5 system() calls and is owned by the main thread).
 void VideoManager::endSession() {
     if (!is_initialized_) return;
+#ifdef NBT_SDK_VIDEO
+    SdkVideoHooks::restart();
+#endif
     pthread_mutex_lock(&queue_mutex_);
     frame_queue_.clear();            // frames of the finished session must never reach the decoder
     cached_codec_config_.clear();    // the next session brings its own SPS/PPS
@@ -1535,6 +1547,9 @@ static bool lmLineOfInterest(const char* l) {
 }
 
 void VideoManager::serviceAaSurface() {
+#ifdef NBT_SDK_VIDEO
+    SdkVideoHooks::service(*this);
+#endif
     if (sharesCarPlaySurface() || !window_ready_) return;
     if (aa_surface_seen_ && aa_surface_logged_) return;
     ++aa_surface_ticks_;
@@ -1751,6 +1766,9 @@ static void dumpVideo(const uint8_t* d, size_t n, bool is_config) {
 
 bool VideoManager::postCodecConfig(const uint8_t* data, size_t length) {
     if (!data || length == 0) return false;
+#ifdef NBT_SDK_VIDEO
+    if (SdkVideoHooks::active()) return SdkVideoHooks::config(data, length);
+#endif
     pthread_mutex_lock(&queue_mutex_);
     if (!accepting_) { pthread_mutex_unlock(&queue_mutex_); return false; }
     cached_codec_config_.assign(data, data + length);
@@ -1787,6 +1805,9 @@ static bool looksLikeIdr(const uint8_t* d, size_t n) {
 
 bool VideoManager::postVideoFrame(std::vector<uint8_t>& frame_data, size_t offset, size_t length, uint64_t pts) {
     if (length == 0 || offset > frame_data.size() || length > frame_data.size() - offset) return false;
+#ifdef NBT_SDK_VIDEO
+    if (SdkVideoHooks::active()) return SdkVideoHooks::frame(*this, frame_data, offset, length);
+#endif
     const uint8_t* data = &frame_data[offset];
 
     // IDR detection scans the H.264 access unit. Do that once, before taking queue_mutex_, so the network receive
