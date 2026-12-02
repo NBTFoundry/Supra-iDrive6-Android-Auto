@@ -7,6 +7,9 @@
 #define NBTFOUNDRY_SEAMS_HPP
 #ifdef __cplusplus
 #include "nbt_paths_managed.hpp"
+#ifdef NBT_SDK_VIDEO
+#include "video_sdk.hpp"
+#endif
 #ifdef NBT_MOST_BRIDGE
 #include "most/bridge.hpp"
 #endif
