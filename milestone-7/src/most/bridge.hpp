@@ -26,6 +26,12 @@ public:
     // One SEND record, after the same checks as over DSI.
     // guard: Client::sendGuarded's, run under the send lock with the registered source, before the message goes
     static bool send(Client& c, const Msg& m, bool (*guard)(const Msg& actual, void* user) = NULL, void* user = NULL);
+    // Another descriptor this thread reads (seam S8: NBT Manager's controller feed, car/controller_feed.hpp), before
+    // start(): `ready` runs here whenever it is readable, so what it delivers reaches the consumers on the thread their
+    // MOST messages do. `ended`: it hung up or failed, and is read no more after this call; nor after one that returns
+    // false. False when the client is not to run over the bridge (NBT_MOST_FD names no open descriptor) or a source is
+    // already set.
+    static bool addSource(int fd, bool (*ready)(void* user, bool ended), void* user);
 
 private:
     friend void* bridgeLoop(void*);
