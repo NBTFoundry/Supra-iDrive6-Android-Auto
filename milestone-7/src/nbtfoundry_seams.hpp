@@ -6,7 +6,13 @@
 #ifndef NBTFOUNDRY_SEAMS_HPP
 #define NBTFOUNDRY_SEAMS_HPP
 #ifdef __cplusplus
+#ifdef NBT_MIC_FEED
+#include "audio/mic_feed.hpp"
+#endif
 #include "nbt_paths_managed.hpp"
+#ifdef NBT_SPEECH_MIX
+#include "audio/speech_mix.hpp"
+#endif
 #ifdef NBT_SDK_VIDEO
 #include "video_sdk.hpp"
 #endif
