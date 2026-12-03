@@ -3,6 +3,9 @@
 #include "video_manager.hpp"
 #ifdef NBT_SDK_VIDEO
 #include "video_sdk.hpp"   // NBTFoundry: the NBT App SDK's video decoder (seam S7)
+#ifdef NBT_MANAGED_PANEL
+#include "panel_managed.hpp"   // NBTFoundry seam S11
+#endif
 #endif
 #include "log_privacy.hpp"
 #include "nbt_env.hpp"
@@ -286,6 +289,9 @@ bool VideoManager::createWindow() {
     //     With our own surface (default 1282) it may not exist yet: LayerManager makes it ~1 s after the post above,
     //     and serviceAaSurface() applies the current visibility once it is there. With NBT_AA_SURFACE=1280 this is the
     //     factory CarPlay window's surface (carplay.ini WindowName=1280): its regions are NOT touched here.
+#ifdef NBT_MANAGED_PANEL
+    if (!panelManaged())   // NBTFoundry seam S11: NBT Manager composes the panel
+#endif
     {
         char lm[256];
         snprintf(lm, sizeof(lm),
@@ -506,6 +512,9 @@ void VideoManager::stop() {
 
     if (window_ready_) {   // never created (no Android Auto phone this run): surface 1280 belongs to CarPlay, leave it
         setVisible(false);
+#ifdef NBT_MANAGED_PANEL
+        if (!panelManaged())   // NBTFoundry seam S11: the manager gives iDrive its panel back
+#endif
         system("/opt/sys/bin/LayerManagerControl set surface 256 visibility 1 2>/dev/null");
     }
 
@@ -1379,6 +1388,13 @@ void VideoManager::setVisible(bool visible) {
         screen_set_window_property_iv(sink_.win, SCREEN_PROPERTY_ZORDER, &z_order);
         screen_set_window_property_iv(sink_.win, SCREEN_PROPERTY_VISIBLE, &vis);
     }
+#ifdef NBT_MANAGED_PANEL
+    if (panelManaged()) {   // NBTFoundry seam S11: NBT Manager composes the panel from the focus-hold request
+        printf("[VideoManager] Screen overlay visibility changed: %s (Z-Order: %d; the panel is NBT Manager's)\n",
+               visible ? "VISIBLE" : "HIDDEN", z_order);
+        return;
+    }
+#endif
     // All LayerManager steps in ONE shell. Each system() is /bin/sh plus LayerManagerControl, and both load the
     // inherited LD_PRELOAD graphics stack (one 'unknown symbol: kdMain' per process): 5-7 shells per change made the
     // driving-mode step-aside visibly late (Supra, 2026-10-29). What the driver sees goes first; the CarPlay
@@ -1423,6 +1439,9 @@ void VideoManager::setVisible(bool visible) {
 }
 
 void VideoManager::refreshFavouritePreview() {
+#ifdef NBT_MANAGED_PANEL
+    if (panelManaged()) return;   // NBTFoundry seam S11: the peek request is the manager's composition
+#endif
     if (!window_ready_ || sharesCarPlaySurface()) return;
     static nbt::FavouriteComposition composition;
     struct timespec before, after;
@@ -1530,6 +1549,9 @@ void VideoManager::verifyOverlayOrder() {
 }
 
 bool VideoManager::applyOverlayOrder() {
+#ifdef NBT_MANAGED_PANEL
+    if (panelManaged()) return window_ready_ && sink_.is_visible;   // NBTFoundry seam S11: the manager's order
+#endif
     if (!window_ready_ || !sink_.is_visible) return false;   // hidden: the hide order holds neither surface
     char cmd[192], order[80];
     const unsigned aa = (unsigned)aaSurface();
@@ -1549,6 +1571,9 @@ static bool lmLineOfInterest(const char* l) {
 void VideoManager::serviceAaSurface() {
 #ifdef NBT_SDK_VIDEO
     SdkVideoHooks::service(*this);
+#endif
+#ifdef NBT_MANAGED_PANEL
+    if (panelManaged()) return;   // NBTFoundry seam S11: the manager waits for the surface itself
 #endif
     if (sharesCarPlaySurface() || !window_ready_) return;
     if (aa_surface_seen_ && aa_surface_logged_) return;
