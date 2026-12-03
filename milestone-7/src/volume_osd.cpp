@@ -215,6 +215,12 @@ void VolumeOsd::loop() {
         printf("[VolOsd] window \"%s\" posted an empty frame (rc=%d errno=%d): LayerManager makes surface %d from it\n",
                idstr, rc, rc ? errno : 0, kSurfaceId);
     }
+#ifdef NBT_MANAGED_PANEL
+    if (panelManaged()) {   // NBTFoundry seam S11: NBT Manager sets the surface up and orders it once it is there
+        surfaceReady_ = true;
+        printf("[VolOsd] surface %d: NBT Manager puts it on top of the picture\n", kSurfaceId);
+    }
+#endif
     for (int tries = 0; running_ && !surfaceReady_ && tries < 10; ++tries) {
         usleep(300 * 1000);
         const long long native = lmSetupPillSurface(kSurfaceId, L.pw, L.ph);

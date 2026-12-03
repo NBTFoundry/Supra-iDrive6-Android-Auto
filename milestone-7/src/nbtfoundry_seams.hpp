@@ -13,6 +13,9 @@
 #ifdef NBT_SPEECH_MIX
 #include "audio/speech_mix.hpp"
 #endif
+#ifdef NBT_MANAGED_PANEL
+#include "panel_managed.hpp"
+#endif
 #ifdef NBT_SDK_VIDEO
 #include "video_sdk.hpp"
 #endif
