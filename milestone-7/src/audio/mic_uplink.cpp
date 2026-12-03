@@ -15,6 +15,9 @@ bool micEnabled() {
 }
 
 bool MicUplink::start() {
+#ifdef NBT_MIC_FEED
+    if (MicFeed::start(cb_, user_)) return true;   // NBTFoundry seam S10: the microphone through NBT Manager
+#endif
     if (mic_.isRunning()) return true;
     if (!mic_.isOpen()) {
         A2IStreamConfig cfg;
