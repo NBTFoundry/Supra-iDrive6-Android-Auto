@@ -19,6 +19,9 @@
 #ifdef NBT_MANAGED_PANEL
 #include "panel_managed.hpp"
 #endif
+#ifdef NBT_DSI_BRIDGE
+#include "dsi_bridge.hpp"
+#endif
 #ifdef NBT_SDK_VIDEO
 #include "video_sdk.hpp"
 #endif
