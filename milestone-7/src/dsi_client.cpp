@@ -2,6 +2,9 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "dsi_client.hpp"
 #include "log_privacy.hpp"
+#ifdef NBT_DSI_BRIDGE
+#include "dsi_bridge.hpp"  // NBTFoundry seam S15
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,6 +90,9 @@ void DsiClient::putString(std::vector<uint8_t>& v, const char* s) {
 }
 
 bool DsiClient::open(const char* iface, const char* role, int major, int minor) {
+#ifdef NBT_DSI_BRIDGE
+    if (DsiBridge::managed()) return DsiBridge::open(this, iface, role, major, minor);
+#endif
     if (cli_) { printf("[DsiClient] open: this client is already open\n"); return false; }
     if (g_nslots >= kMaxClients) { printf("[DsiClient] open: too many clients (max %d)\n", (int)kMaxClients); return false; }
 
@@ -208,6 +214,9 @@ void DsiClient::onDataTramp(void* self, void* istream) {
 }
 
 bool DsiClient::setNotification(uint32_t attr) {
+#ifdef NBT_DSI_BRIDGE
+    if (DsiBridge::managed()) return DsiBridge::notify(this, attr);
+#endif
     if (!cli_ || !attached_) return false;
     g_s.setNotif(cli_, attr);
     if (!quiet_) printf("[DsiClient] setNotification(0x%x)\n", attr);
@@ -215,6 +224,9 @@ bool DsiClient::setNotification(uint32_t attr) {
 }
 
 bool DsiClient::sendRequest(uint32_t requestId, const std::vector<uint8_t>& payload) {
+#ifdef NBT_DSI_BRIDGE
+    if (DsiBridge::managed()) return DsiBridge::request(this, requestId, payload);
+#endif
     if (!cli_ || !attached_) { printf("[DsiClient] sendRequest: not attached\n"); return false; }
     // CDSIOStream may hold 64-bit members: keep the buffer 8-byte aligned (LDRD/STRD fault on ARM).
     uint64_t stream_storage[(0xBC + 64) / 8 + 1];

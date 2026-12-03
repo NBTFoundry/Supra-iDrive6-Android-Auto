@@ -42,6 +42,9 @@ public:
     static void onAttachedTramp(void* self);
     static void onDetachedTramp(void* self);
     static void onDataTramp(void* self, void* istream);
+#ifdef NBT_DSI_BRIDGE
+    friend struct DsiBridge;  // NBTFoundry seam S15 (dsi_bridge.hpp)
+#endif
 
     bool attached() const { return attached_; }
     // Quiet: do not hex-dump every received event (busy interfaces such as the MOST server).
