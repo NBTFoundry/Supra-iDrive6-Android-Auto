@@ -38,6 +38,10 @@ uint32_t nowMs() {
 }
 
 int connectTo(const char* host, int port, int connect_ms, int io_ms) {
+#ifdef NBT_SOMEIP_LINK
+    int managed = -1;   // NBTFoundry seam S12: NBT Manager opens the KOMBI's connections
+    if (someipConnect(host, port, connect_ms, io_ms, &managed)) return managed;
+#endif
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     struct sockaddr_in a;
