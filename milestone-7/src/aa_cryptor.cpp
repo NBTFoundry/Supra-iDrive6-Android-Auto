@@ -3,6 +3,7 @@
 #include "aa_cryptor.hpp"
 #include <stdio.h>
 #include <string.h>
+#ifndef NBT_SDK_TLS
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
 #include <openssl/pem.h>
@@ -10,6 +11,7 @@
 extern "C" {
     const SSL_METHOD* TLSv1_2_client_method(void);
 }
+#endif
 
 // Canonical Android Auto Head Unit Certificate signed by Google Automotive Link CA (valid through 2048)
 static const char* kHeadUnitCertPem =
@@ -51,6 +53,7 @@ static const char* kHeadUnitKeyPem =
     "ceNUNAcsRNuDNZmo3WvDVBNVGQaJKQcm0EzUwc94UKuWZ/lTBOJyBYUbdsiQTHsd\nuHk0bUmP1II7/k7cieP4sGGZEV9ouB6PC8N3wPryncyBQdRAUsoaOsWu/bzAP08w\nq08LxwtweUiTzubPjnwKdBUV0QKBgQDvrMZsHmn6PLIaC1kpvWLeIAC4ZHOJffD8\n++ap5djTDLP6tmve7eZVL1XuVhsPag5JlBs1bPenvqcTMTqP4my33W6GSXz8dqHq\nX271tY7Zw+pf1rjTYZ8khufrdMia5zSAKTZ27hofVobDJWDJwo+ijQLcIwwkVN3K\nCOqdU53J2QKBgGP8jY4oBfXHSk5MU1kdI5ynHSl55Lcnub2yjoTxmHP/oL93v1ee\nYUP2wrp8wIavWl/yxNHQ2EOq9/aDh0lFc/vgdbWx32nPsZyMhihS12bMQ0XwkVyl\nYglG3cbcd4tWJ84VMhjhTseY30LMTF895xqZCVvPxbukBEom/wBP9GyRAoGAXSR6\n9DeZnesKl/6DByqXipVLUl2PXQZ5qgdHLA2sBtDv/OX54+f2VHKR5Y7G82WW6ddJ\n/6g6UpFQIrBF/vbSo13FfyB+FysPX6L43zpQqqZtphMvPs64ZxyacrGu6CwkBg5+\nIRgFRNp+gsY66A3ZfiVo0B46sL/edY6jhsKhFnkCgYEAqHKJM0GrxITZYLMjCXZC\nudZvONe14MnYUJfxpQ3CLgpBq5QbTQq8ITtVAvd7PHrdHzW4B4+yKroTQ2gn6ev0\nnTFBkYuHpa2CvVSumc30qfZpeKMatdmbQC2FVEPSOQS5cx6B7YYS0nW9nRon+Sbt\nGQ5XKUTGTaUvJR1gYDDMrlM=\n"
     "-----END PRIVATE KEY-----\n";
 
+#ifndef NBT_SDK_TLS
 namespace nbt {
 
 AACryptor::AACryptor()
@@ -219,3 +222,10 @@ size_t AACryptor::pendingOut() const {
 }
 
 } // namespace nbt
+#else
+// NBT_SDK_TLS (NBTFoundry seam S14): the class is in aa_cryptor_sdk.cpp, on the SDK's TLS client.
+namespace nbt {
+const char* aaHeadUnitCertPem() { return kHeadUnitCertPem; }
+const char* aaHeadUnitKeyPem() { return kHeadUnitKeyPem; }
+} // namespace nbt
+#endif

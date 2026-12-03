@@ -6,10 +6,14 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <vector>
+#ifdef NBT_SDK_TLS
+#include "nbt/app/tls.hpp"   // NBTFoundry seam S14 (aa_cryptor_sdk.cpp)
+#else
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 #include <openssl/bio.h>
 #include <openssl/pem.h>
+#endif
 
 namespace nbt {
 
@@ -34,10 +38,15 @@ public:
     size_t pendingOut() const;
 
 private:
+#ifdef NBT_SDK_TLS
+    nbt::app::TlsClient tls_;
+    bool     started_;
+#else
     SSL_CTX* ssl_ctx_;
     SSL*     ssl_;
     BIO*     rbio_;
     BIO*     wbio_;
+#endif
     bool     is_handshake_complete_;
     char     last_error_[192];
 
