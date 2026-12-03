@@ -215,7 +215,11 @@ inline bool applyKombiListDefault(bool toyota, const char* profile, bool* fromEn
 inline const char* clusterProfile(char* flag, size_t size, const char* fallback = "j29") {
     const char* profile = getenv("NBT_CLUSTER");
     if (!(profile && *profile) && flagText("cluster", flag, size)) profile = flag;
+#ifdef NBT_CLUSTER_AUTO
+    return nbt::clusterauto::resolve(profile && *profile ? profile : fallback);
+#else
     return profile && *profile ? profile : fallback;
+#endif
 }
 // "CarPlay compatibility" (iDrive Settings checkbox, rhmiapp-54-cpcompat; flag kCpCompatFlagName, a hand-made one
 // also counts; NBT_CP_COMPAT=1 / 0 wins either way, same words as NBT_USB). Off by default: for cars that use the

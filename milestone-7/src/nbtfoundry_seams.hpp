@@ -10,6 +10,9 @@
 #include "audio/mic_feed.hpp"
 #endif
 #include "nbt_paths_managed.hpp"
+#ifdef NBT_CLUSTER_AUTO
+#include "cluster/cluster_auto.hpp"
+#endif
 #ifdef NBT_SPEECH_MIX
 #include "audio/speech_mix.hpp"
 #endif
