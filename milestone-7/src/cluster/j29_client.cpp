@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "cluster/j29_client.hpp"
+#ifdef NBT_SOMEIP_LINK
+#include "cluster/someip_link.hpp"   // NBTFoundry seam S12
+#endif
 
 #include <errno.h>
 #include <fcntl.h>
@@ -115,6 +118,10 @@ uint16_t KombiClient::nextSession() {
 }
 
 int KombiClient::connectFd(int timeout_ms) const {
+#ifdef NBT_SOMEIP_LINK
+    int managed = -1;   // NBTFoundry seam S12: NBT Manager opens the KOMBI's connections
+    if (someipConnect(host_.c_str(), port_, timeout_ms, timeout_ms_, &managed)) return managed;
+#endif
     struct sockaddr_in a;
     memset(&a, 0, sizeof(a));
     a.sin_family = AF_INET;
@@ -264,6 +271,9 @@ void KombiClient::prepareEmergency(const Graph& g) {
 // Async-signal-safe: socket/fcntl/connect/poll/setsockopt/send/recv/close only, no allocation.
 void KombiClient::emergencyCancel() {
     if (!g_emReady) return;
+#ifdef NBT_SOMEIP_LINK
+    if (someipSendNow(g_emAddr, g_emBuf, g_emLen, g_emCount)) return;   // NBTFoundry seam S12: NBT Manager sends them
+#endif
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return;
     int fl = fcntl(fd, F_GETFL, 0);

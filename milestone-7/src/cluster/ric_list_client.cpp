@@ -3,6 +3,9 @@
 // See cluster/ric_list_client.hpp for what this is and why. The socket work mirrors cluster/ric_media.cpp (connect
 // with a timeout, one message at a time, magic cookies skipped); the worker-thread shape mirrors cluster/j29_client.cpp.
 #include "cluster/ric_list_client.hpp"
+#ifdef NBT_SOMEIP_LINK
+#include "cluster/someip_link.hpp"   // NBTFoundry seam S12
+#endif
 #include "nbt_env.hpp"
 
 #include <errno.h>
@@ -37,6 +40,10 @@ uint32_t nowMs() {
 }
 
 int connectTo(const std::string& host, uint16_t port, int io_ms) {
+#ifdef NBT_SOMEIP_LINK
+    int managed = -1;   // NBTFoundry seam S12: NBT Manager opens the KOMBI's connections
+    if (someipConnect(host.c_str(), port, io_ms, io_ms, &managed)) return managed;
+#endif
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     struct sockaddr_in a;

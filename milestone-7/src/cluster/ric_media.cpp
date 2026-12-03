@@ -2,6 +2,9 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // See cluster/ric_media.hpp.
 #include "cluster/ric_media.hpp"
+#ifdef NBT_SOMEIP_LINK
+#include "cluster/someip_link.hpp"   // NBTFoundry seam S12
+#endif
 #include "nbt_env.hpp"
 
 #include <errno.h>
@@ -38,6 +41,10 @@ uint32_t nowMs() {
 }
 
 int connectTo(const char* host, int port, int connect_ms, int io_ms) {
+#ifdef NBT_SOMEIP_LINK
+    int managed = -1;   // NBTFoundry seam S12: NBT Manager opens the KOMBI's connections
+    if (someipConnect(host, port, connect_ms, io_ms, &managed)) return managed;
+#endif
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     struct sockaddr_in a;
