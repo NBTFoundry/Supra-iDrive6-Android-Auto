@@ -9,6 +9,9 @@
 #include <unistd.h>
 
 #include "nbt_paths.hpp"
+#ifdef NBT_CLUSTER_AUTO
+#include "cluster/cluster_auto.hpp"   // NBTFoundry seam S13: NBT_CLUSTER=auto
+#endif
 
 namespace nbt {
 
@@ -188,7 +191,11 @@ inline bool kombiTracksEnabled() { return usbSettingOn(getenv("NBT_KOMBI_TRACKS"
 inline const char* clusterProfile(char* flag, size_t size) {
     const char* profile = getenv("NBT_CLUSTER");
     if (!(profile && *profile) && flagText("cluster", flag, size)) profile = flag;
+#ifdef NBT_CLUSTER_AUTO
+    return nbt::clusterauto::resolve(profile && *profile ? profile : "j29");
+#else
     return profile && *profile ? profile : "j29";
+#endif
 }
 // "CarPlay compatibility" (iDrive Settings checkbox, rhmiapp-54-cpcompat; flag kCpCompatFlagName, a hand-made one
 // also counts; NBT_CP_COMPAT=1 / 0 wins either way, same words as NBT_USB). Off by default: for cars that use the

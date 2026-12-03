@@ -10,8 +10,10 @@
 // (the manager's docs/most-bridge.md).
 
 #include "most/msg.hpp"
+#include "most/registry.hpp"
 #include "nbt/most_wire.h"   // the NBT App SDK's copy of NBT Manager's record codec
 #include <pthread.h>
+#include <vector>
 
 namespace nbt {
 namespace most {
@@ -31,6 +33,10 @@ public:
     // false. False when the client is not to run over the bridge (NBT_MOST_FD names no open descriptor) or a source is
     // already set.
     static bool addSource(int fd, bool (*ready)(void* user, bool ended), void* user);
+    // Before start(), once (seam S13, cluster/cluster_auto.hpp): waits up to waitMs for the host's first REGISTRY
+    // record and gives its entries. The records read meanwhile are kept and handed to the client first once start()
+    // runs, so it misses none. False without NBT_MOST_FD, after start() or a first call, or with no registry in time.
+    static bool registryBeforeStart(int waitMs, std::vector<RegistryEntry>& out);
 
 private:
     friend void* bridgeLoop(void*);

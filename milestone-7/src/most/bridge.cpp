@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <vector>
 
 namespace nbt {
@@ -36,6 +37,21 @@ struct Source {
     void* user;
 };
 Source g_source = { -1, NULL, NULL };
+
+// Records registryBeforeStart() read before start(), handed to the client first (seam S13). Allocated on first use:
+// nothing runs before main.
+struct Early {
+    std::vector<std::vector<uint8_t> >* records;
+    bool asked;
+};
+Early g_early = { NULL, false };
+const size_t kEarlyMax = 64;   // the host's STATE records and the REGISTRY come first: a few records
+
+long msSince(const struct timespec& t0) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long)(t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000;
+}
 
 // NBT_MOST_FD as start() takes it: an open descriptor, else -1 (DSI).
 long mostFd() {
@@ -193,6 +209,14 @@ void Bridge::onRecord(Client& c, const uint8_t* p, size_t n) {
 // A datagram socket has no end: the host lives as long as this process. Only an error ends the loop.
 void* bridgeLoop(void*) {
     static uint8_t record[NBT_MOST_WIRE_RECORD_MAX];
+    if (g_early.records) {
+        for (size_t i = 0; i < g_early.records->size(); ++i) {
+            const std::vector<uint8_t>& r = (*g_early.records)[i];
+            if (!r.empty()) Bridge::onRecord(*g_link.client, &r[0], r.size());
+        }
+        delete g_early.records;
+        g_early.records = NULL;
+    }
     for (;;) {
         if (!waitRecord()) break;
         ssize_t n = recv(g_link.fd, record, sizeof(record), 0);
@@ -227,6 +251,42 @@ bool Bridge::start(Client& c) {
     printf("[MOST] client %s through NBT Manager's bridge (fd %d): the manager registers it and its device controls "
            "(%d keys here, the package's own there)\n", c.name_, g_link.fd, c.nKeys_);
     return true;
+}
+
+bool Bridge::registryBeforeStart(int waitMs, std::vector<RegistryEntry>& out) {
+    out.clear();
+    const long fd = mostFd();
+    if (fd < 0 || g_link.client || g_early.asked) return false;
+    g_early.asked = true;
+    g_early.records = new std::vector<std::vector<uint8_t> >();
+    static uint8_t record[NBT_MOST_WIRE_RECORD_MAX];
+    static nbt_most_wire_entry entries[NBT_MOST_WIRE_REGISTRY_MAX];
+    struct timespec t0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    while (g_early.records->size() < kEarlyMax) {
+        const long left = waitMs - msSince(t0);
+        if (left <= 0) return false;
+        struct pollfd p = { (int)fd, POLLIN, 0 };
+        const int r = poll(&p, 1, (int)left);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) return false;
+        const ssize_t n = recv((int)fd, record, sizeof(record), 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) return false;
+        if (n == 0) continue;
+        g_early.records->push_back(std::vector<uint8_t>(record, record + n));
+        if (nbt_most_wire_type(record, (size_t)n) != NBT_MOST_WIRE_REGISTRY) continue;
+        const long count = nbt_most_wire_decode_registry(record, (size_t)n, entries, NBT_MOST_WIRE_REGISTRY_MAX);
+        if (count < 0) continue;
+        for (long i = 0; i < count && i < (long)NBT_MOST_WIRE_REGISTRY_MAX; ++i) {
+            RegistryEntry e;
+            e.address = entries[i].address;
+            e.key = entries[i].key;
+            out.push_back(e);
+        }
+        return true;
+    }
+    return false;
 }
 
 bool Bridge::active(const Client& c) { return g_link.client == &c; }
