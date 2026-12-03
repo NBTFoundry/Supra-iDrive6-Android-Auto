@@ -110,6 +110,7 @@ UsbDirect::~UsbDirect() {
 }
 
 bool UsbDirect::start() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::start(this));   // NBTFoundry seam S16
     if (conn_) return true;
     if (g_direct && g_direct != this) return false;
     g_direct = this;
@@ -234,6 +235,7 @@ void UsbDirect::removed(const void* p) {
 }
 
 std::vector<std::string> UsbDirect::accessories(double min_age_s) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::accessories());   // NBTFoundry seam S16
     std::vector<std::string> keys;
     const double now = monoS();
     pthread_mutex_lock(&mu_);
@@ -245,6 +247,7 @@ std::vector<std::string> UsbDirect::accessories(double min_age_s) {
 }
 
 UsbDirectLink* UsbDirect::open(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::open(this, key));   // NBTFoundry seam S16
     if (!conn_) return NULL;
     usbd_device_instance_t inst;
     bool found = false;
@@ -296,6 +299,7 @@ void UsbDirect::released(UsbDirectLink* link) {
 }
 
 bool UsbDirect::takePresentAtStart(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::takePresentAtStart(key));   // NBTFoundry seam S16
     bool present = false;
     pthread_mutex_lock(&mu_);
     for (size_t i = 0; i < accs_.size(); ++i) {
@@ -308,12 +312,14 @@ bool UsbDirect::takePresentAtStart(const std::string& key) {
 }
 
 void UsbDirect::noteSwitchSent() {
+    NBT_USB_MANAGED_HOOK(void());   // NBTFoundry seam S16
     pthread_mutex_lock(&mu_);
     switch_s_ = monoS();
     pthread_mutex_unlock(&mu_);
 }
 
 bool UsbDirect::resetDevice(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::resetDevice(key));   // NBTFoundry seam S16
     if (!conn_) return false;
     usbd_device_instance_t inst;
     bool found = false;
@@ -458,6 +464,7 @@ int UsbDirect::pendingPhones() {
 }
 
 int UsbDirect::switchPhones(const aoap::Identity& id, double min_age_s) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::switchPhones(min_age_s));   // NBTFoundry seam S16
     if (!conn_) return 0;
     const double now = monoS();
     std::vector<Candidate> due;
@@ -572,6 +579,7 @@ static void freeClaim(DriverClaim* c) {
 }
 
 bool UsbDirect::claimAoapDriver() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::driverClaimed());   // NBTFoundry seam S16
     if (claim_) return true;
     DriverClaim* c = new DriverClaim();
     memset(c, 0, sizeof(*c));
@@ -641,6 +649,7 @@ bool UsbDirect::claimAoapDriver() {
 }
 
 void UsbDirect::releaseAoapDriver() {
+    NBT_USB_MANAGED_HOOK(void());   // NBTFoundry seam S16
     if (!claim_) return;
     freeClaim(claim_);
     claim_ = NULL;
@@ -648,6 +657,7 @@ void UsbDirect::releaseAoapDriver() {
 }
 
 int UsbDirect::stopAoapDriver() {
+    NBT_USB_MANAGED_HOOK(0);   // NBTFoundry seam S16
     std::vector<long> pids;
     DIR* d = opendir("/proc");
     if (!d) return 0;
@@ -825,6 +835,7 @@ bool UsbDirectLink::submit(RxSlot* s) {
 }
 
 bool UsbDirectLink::startRx(UsbRxCallback cb, void* user) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::startRx(this, cb, user));   // NBTFoundry seam S16
     pthread_mutex_lock(&mu_);
     cb_ = cb;
     user_ = user;
@@ -931,6 +942,7 @@ bool UsbDirectLink::transfer(const uint8_t* p, size_t n) {
 }
 
 bool UsbDirectLink::write(const uint8_t* p, size_t n) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::write(this, p, n));   // NBTFoundry seam S16
     while (n > 0) {
         size_t c = n < kTxBuf ? n : kTxBuf;
         if (!transfer(p, c)) return false;
@@ -951,6 +963,7 @@ bool UsbDirectLink::write(const uint8_t* p, size_t n) {
 }
 
 void UsbDirectLink::abort() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::abort(this));   // NBTFoundry seam S16
     pthread_mutex_lock(&mu_);
     bool first = !aborting_;
     aborting_ = true;
@@ -972,10 +985,12 @@ void UsbDirectLink::gone() {
 }
 
 const char* UsbDirectLink::why() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::why(this));   // NBTFoundry seam S16
     return why_[0] ? why_ : "stopped";
 }
 
 void UsbDirectLink::close() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::close(this));   // NBTFoundry seam S16
     abort();
     pthread_mutex_lock(&mu_);
     for (unsigned waited = 0; (rx_out_ || tx_busy_) && waited < 2000; waited += 100) {
