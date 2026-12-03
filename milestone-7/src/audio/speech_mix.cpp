@@ -10,6 +10,7 @@
 #include <sys/time.h>
 #include <time.h>
 
+#include "audio/focus_volume_quiet.hpp"
 #include "nbt/app/audio_mix.hpp"
 
 namespace nbt {
@@ -20,6 +21,7 @@ const size_t kQueueBytes = 256 * 1024;   // 8 s of 16 kHz mono: longer than a pr
 const size_t kRecordMax = 4096;          // a frame's audio is queued in parts of this size at most
 const uint64_t kRetryMs = 5000;
 const uint64_t kStopWaitMs = 1000;
+const uint64_t kFocusPollMs = 40;   // while a prompt is at the mixer: its focus reports read this often
 
 uint64_t nowMs() {
     struct timespec ts;
@@ -45,6 +47,10 @@ struct Mix {
     app::MixPrompts prompts;
     bool begun;       // a 'B' went out on this connection: its 'P' and 'E' may follow
     unsigned played[3];
+    unsigned sent;    // prompts begun on this connection
+    unsigned cleared; // prompts over when the pill was last given back
+    int focus;        // the mixer's last focus report (app::kMixFocus*)
+    bool focusSeen;   // this mixer reports the focus (an older one does not)
 };
 Mix* g_mix = NULL;   // set at init(), never freed (the sending thread runs for the process's life)
 
@@ -86,8 +92,34 @@ void deadline(struct timespec* ts, uint64_t ms) {
     ts->tv_nsec = (long)(ns % 1000000000u);
 }
 
+// The nav prompt focus, for the volume pill (audio/focus_volume_quiet.hpp, as the daemon's own speech path sets it):
+// the car's volume steps while the focus is asked for or given back are not the driver's, and while it is held the
+// knob sets the navigation volume.
+void focusState(bool busy, bool routed) {
+    focusVolumeQuiet().set(busy, routed, nowMs());
+}
+
+// The thread: the mixer's focus reports since the last look.
+void noteFocus(Mix& m) {
+    for (int f = m.prompts.take_focus(); f >= 0; f = m.prompts.take_focus()) {
+        m.focusSeen = true;
+        m.focus = f;
+        focusState(f == app::kMixFocusAsking || f == app::kMixFocusReturning, f == app::kMixFocusHeld);
+    }
+}
+
+unsigned over(const Mix& m) {
+    return m.played[0] + m.played[1] + m.played[2];
+}
+
+// A prompt is at the mixer, or its focus not yet given back: its reports are read often.
+bool watching(const Mix& m) {
+    return m.sent > over(m) || (m.focusSeen && m.focus != app::kMixFocusNone);
+}
+
 // The thread: the mixer's outcomes since the last look, into the counts and the log.
 void notePlayed(Mix& m) {
+    noteFocus(m);
     static const char* const kWhere[3] = {"dropped by the mixer", "on the navigation prompter", "in the mix"};
     for (int w = 0; w < 3; ++w) {
         const unsigned n = m.prompts.played(w);
@@ -99,6 +131,12 @@ void notePlayed(Mix& m) {
         pthread_mutex_unlock(&m.lock);
         m.played[w] = n;
     }
+    // A prompt over with no focus held (in the mix, or an older mixer that reports none): the pill, quiet from the
+    // prompt's start, is the driver's again.
+    if (over(m) != m.cleared) {
+        m.cleared = over(m);
+        if (m.focus == app::kMixFocusNone) focusState(false, false);
+    }
 }
 
 // The thread, without the lock: a new connection.
@@ -106,6 +144,9 @@ bool connect(Mix& m) {
     const bool ok = m.prompts.open();
     m.begun = false;
     memset(m.played, 0, sizeof(m.played));
+    m.sent = m.cleared = 0;
+    m.focus = app::kMixFocusNone;
+    m.focusSeen = false;
     return ok;
 }
 
@@ -125,7 +166,7 @@ void* run(void*) {
         }
         if (!m.used || !m.connected) {
             struct timespec ts;
-            deadline(&ts, m.connected ? 1000 : m.retryAt > now ? m.retryAt - now : 1);
+            deadline(&ts, m.connected ? (watching(m) ? kFocusPollMs : 1000) : m.retryAt > now ? m.retryAt - now : 1);
             pthread_cond_timedwait(&m.wake, &m.lock, &ts);
             if (m.connected && !m.used) {
                 pthread_mutex_unlock(&m.lock);
@@ -142,6 +183,7 @@ void* run(void*) {
             const int rate = (int)(record[0] | record[1] << 8 | record[2] << 16 | (uint32_t)record[3] << 24);
             sent = m.prompts.begin(rate, record[4]);
             m.begun = sent;
+            if (sent) ++m.sent;
         } else if (type == 'P' && m.begun) {
             sent = m.prompts.write(record, len);
         } else if (type == 'E' && m.begun) {
@@ -152,6 +194,7 @@ void* run(void*) {
         pthread_mutex_lock(&m.lock);
         if (!sent || !m.prompts.is_open()) {
             if (m.connected) printf("[Speech] NBT Manager's mixer went away: prompts in the browser mix until it is back\n");
+            if (m.connected) focusState(false, false);   // whatever it held, it gave back on closing
             m.connected = false;
             m.dropping = true;   // the rest of this prompt
             m.retryAt = nowMs();  // once at once, then every kRetryMs
@@ -222,6 +265,7 @@ void SpeechMix::state(bool started, uint32_t rate, uint32_t channels) {
                               (uint8_t)channels};
         ++m.counts.prompts;
         m.dropping = !m.connected || m.stopping || !put(m, 'B', b, sizeof(b));
+        if (!m.dropping) focusState(true, false);   // at once: the mixer asks for the focus right away
     } else if (!m.dropping) {
         m.dropping = !put(m, 'E', NULL, 0);
     }
