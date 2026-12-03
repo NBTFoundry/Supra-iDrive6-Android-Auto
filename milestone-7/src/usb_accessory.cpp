@@ -476,7 +476,11 @@ bool UsbAccessory::start() {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGUSR2, &sa, NULL);
 
+#ifdef NBT_USB_MANAGED
+    if ((usbDirectEnabled() || UsbManaged::managed()) && !direct_) {   // NBTFoundry seam S16
+#else
     if (usbDirectEnabled() && !direct_) {
+#endif
         direct_ = new UsbDirect();
         if (!direct_->start()) {
             aoap::usbLog("[UsbAccessory] NBT_USB_DIRECT: io-usb not available, using %s/oap* instead\n", dev_dir_.c_str());
@@ -534,7 +538,11 @@ void UsbAccessory::watchLoop() {
         reapBridge(false);
 
         std::vector<std::string> androids, oaps;
+#ifdef NBT_USB_MANAGED
+        DIR* d = UsbManaged::managed() ? NULL : opendir(dev_dir_.c_str());   // NBTFoundry seam S16: no /dev nodes
+#else
         DIR* d = opendir(dev_dir_.c_str());
+#endif
         if (d) {
             struct dirent* e;
             while ((e = readdir(d)) != NULL) {

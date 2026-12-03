@@ -22,6 +22,7 @@
 #ifdef NBT_DSI_BRIDGE
 #include "dsi_bridge.hpp"
 #endif
+#include "usb_managed.hpp"
 #ifdef NBT_SDK_VIDEO
 #include "video_sdk.hpp"
 #endif
