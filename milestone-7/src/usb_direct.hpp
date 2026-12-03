@@ -142,6 +142,9 @@ public:
 
 private:
     friend class UsbDirect;
+#ifdef NBT_USB_MANAGED
+    friend struct UsbManaged;   // NBTFoundry seam S16 (usb_managed.hpp)
+#endif
     struct RxSlot {
         UsbDirectLink* link;
         struct usbd_urb* urb;

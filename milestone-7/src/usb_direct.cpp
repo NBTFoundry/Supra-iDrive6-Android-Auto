@@ -2,6 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "usb_direct.hpp"
 #include "usb_aoap.hpp"
+#include "usb_managed.hpp"   // NBTFoundry seam S16
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -110,6 +111,7 @@ UsbDirect::~UsbDirect() {
 }
 
 bool UsbDirect::start() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::start(this));   // NBTFoundry seam S16
     if (conn_) return true;
     if (g_direct && g_direct != this) return false;
     g_direct = this;
@@ -234,6 +236,7 @@ void UsbDirect::removed(const void* p) {
 }
 
 std::vector<std::string> UsbDirect::accessories(double min_age_s) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::accessories());   // NBTFoundry seam S16
     std::vector<std::string> keys;
     const double now = monoS();
     pthread_mutex_lock(&mu_);
@@ -245,6 +248,7 @@ std::vector<std::string> UsbDirect::accessories(double min_age_s) {
 }
 
 UsbDirectLink* UsbDirect::open(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::open(this, key));   // NBTFoundry seam S16
     if (!conn_) return NULL;
     usbd_device_instance_t inst;
     bool found = false;
@@ -296,6 +300,7 @@ void UsbDirect::released(UsbDirectLink* link) {
 }
 
 bool UsbDirect::takePresentAtStart(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::takePresentAtStart(key));   // NBTFoundry seam S16
     bool present = false;
     pthread_mutex_lock(&mu_);
     for (size_t i = 0; i < accs_.size(); ++i) {
@@ -308,12 +313,14 @@ bool UsbDirect::takePresentAtStart(const std::string& key) {
 }
 
 void UsbDirect::noteSwitchSent() {
+    NBT_USB_MANAGED_HOOK(void());   // NBTFoundry seam S16
     pthread_mutex_lock(&mu_);
     switch_s_ = monoS();
     pthread_mutex_unlock(&mu_);
 }
 
 bool UsbDirect::resetDevice(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::resetDevice(key));   // NBTFoundry seam S16
     if (!conn_) return false;
     usbd_device_instance_t inst;
     bool found = false;
@@ -449,6 +456,7 @@ static SwitchResult aoaSwitch(struct usbd_connection* conn, usbd_device_instance
 }
 
 int UsbDirect::switchPhones(const aoap::Identity& id, double min_age_s) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::switchPhones(min_age_s));   // NBTFoundry seam S16
     if (!conn_) return 0;
     const double now = monoS();
     std::vector<Candidate> due;
@@ -563,6 +571,7 @@ static void freeClaim(DriverClaim* c) {
 }
 
 bool UsbDirect::claimAoapDriver() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::driverClaimed());   // NBTFoundry seam S16
     if (claim_) return true;
     DriverClaim* c = new DriverClaim();
     memset(c, 0, sizeof(*c));
@@ -632,6 +641,7 @@ bool UsbDirect::claimAoapDriver() {
 }
 
 void UsbDirect::releaseAoapDriver() {
+    NBT_USB_MANAGED_HOOK(void());   // NBTFoundry seam S16
     if (!claim_) return;
     freeClaim(claim_);
     claim_ = NULL;
@@ -639,6 +649,7 @@ void UsbDirect::releaseAoapDriver() {
 }
 
 int UsbDirect::stopAoapDriver() {
+    NBT_USB_MANAGED_HOOK(0);   // NBTFoundry seam S16
     std::vector<long> pids;
     DIR* d = opendir("/proc");
     if (!d) return 0;
@@ -816,6 +827,7 @@ bool UsbDirectLink::submit(RxSlot* s) {
 }
 
 bool UsbDirectLink::startRx(UsbRxCallback cb, void* user) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::startRx(this, cb, user));   // NBTFoundry seam S16
     pthread_mutex_lock(&mu_);
     cb_ = cb;
     user_ = user;
@@ -922,6 +934,7 @@ bool UsbDirectLink::transfer(const uint8_t* p, size_t n) {
 }
 
 bool UsbDirectLink::write(const uint8_t* p, size_t n) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::write(this, p, n));   // NBTFoundry seam S16
     while (n > 0) {
         size_t c = n < kTxBuf ? n : kTxBuf;
         if (!transfer(p, c)) return false;
@@ -942,6 +955,7 @@ bool UsbDirectLink::write(const uint8_t* p, size_t n) {
 }
 
 void UsbDirectLink::abort() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::abort(this));   // NBTFoundry seam S16
     pthread_mutex_lock(&mu_);
     bool first = !aborting_;
     aborting_ = true;
@@ -963,10 +977,12 @@ void UsbDirectLink::gone() {
 }
 
 const char* UsbDirectLink::why() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::why(this));   // NBTFoundry seam S16
     return why_[0] ? why_ : "stopped";
 }
 
 void UsbDirectLink::close() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::close(this));   // NBTFoundry seam S16
     abort();
     pthread_mutex_lock(&mu_);
     for (unsigned waited = 0; (rx_out_ || tx_busy_) && waited < 2000; waited += 100) {
@@ -993,28 +1009,70 @@ void UsbDirectLink::close() {
 UsbDirect::UsbDirect() : conn_(NULL), connected_s_(0), switch_s_(0), claim_(NULL) { pthread_mutex_init(&mu_, NULL); }
 UsbDirect::~UsbDirect() { pthread_mutex_destroy(&mu_); }
 bool UsbDirect::start() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::start(this));   // NBTFoundry seam S16 (also off QNX)
     aoap::usbLog("[UsbDirect] needs QNX io-usb: not available here\n");
     return false;
 }
 void UsbDirect::stop() {}
-std::vector<std::string> UsbDirect::accessories(double) { return std::vector<std::string>(); }
-UsbDirectLink* UsbDirect::open(const std::string&) { return NULL; }
-bool UsbDirect::resetDevice(const std::string&) { return false; }
-bool UsbDirect::takePresentAtStart(const std::string&) { return false; }
+std::vector<std::string> UsbDirect::accessories(double) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::accessories());
+    return std::vector<std::string>();
+}
+UsbDirectLink* UsbDirect::open(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::open(this, key));
+    return NULL;
+}
+bool UsbDirect::resetDevice(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::resetDevice(key));
+    return false;
+}
+bool UsbDirect::takePresentAtStart(const std::string& key) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::takePresentAtStart(key));
+    return false;
+}
 void UsbDirect::noteSwitchSent() {}
-int UsbDirect::switchPhones(const aoap::Identity&, double) { return 0; }
-bool UsbDirect::claimAoapDriver() { return false; }
+int UsbDirect::switchPhones(const aoap::Identity&, double min_age_s) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::switchPhones(min_age_s));
+    return 0;
+}
+bool UsbDirect::claimAoapDriver() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::driverClaimed());
+    return false;
+}
 void UsbDirect::releaseAoapDriver() {}
 int UsbDirect::stopAoapDriver() { return 0; }
 void UsbDirect::inserted(const void*) {}
 void UsbDirect::removed(const void*) {}
 void UsbDirect::released(UsbDirectLink*) {}
 
-bool UsbDirectLink::startRx(UsbRxCallback, void*) { return false; }
-bool UsbDirectLink::write(const uint8_t*, size_t) { return false; }
-void UsbDirectLink::abort() {}
-const char* UsbDirectLink::why() { return "no io-usb"; }
-void UsbDirectLink::close() {}
+#ifdef NBT_USB_MANAGED   // NBTFoundry seam S16: a link through NBT Manager holds no io-usb resource
+UsbDirectLink::UsbDirectLink(UsbDirect* owner, const std::string& key, struct usbd_device* dev)
+    : owner_(owner), key_(key), dev_(dev), in_(NULL), out_(NULL), max_packet_out_(512), cb_(NULL), user_(NULL),
+      aborting_(false), ended_(false), rx_out_(0), next_submit_(0), next_deliver_(0), tx_urb_(NULL), tx_buf_(NULL),
+      tx_busy_(false), tx_done_(false), tx_ok_(false), zlp_ok_(true) {
+    why_[0] = 0;
+    pthread_mutex_init(&mu_, NULL);
+    pthread_cond_init(&cv_, NULL);
+}
+UsbDirectLink::~UsbDirectLink() {
+    pthread_cond_destroy(&cv_);
+    pthread_mutex_destroy(&mu_);
+}
+#endif
+bool UsbDirectLink::startRx(UsbRxCallback cb, void* user) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::startRx(this, cb, user));
+    return false;
+}
+bool UsbDirectLink::write(const uint8_t* p, size_t n) {
+    NBT_USB_MANAGED_HOOK(UsbManaged::write(this, p, n));
+    return false;
+}
+void UsbDirectLink::abort() { NBT_USB_MANAGED_HOOK(UsbManaged::abort(this)); }
+const char* UsbDirectLink::why() {
+    NBT_USB_MANAGED_HOOK(UsbManaged::why(this));
+    return "no io-usb";
+}
+void UsbDirectLink::close() { NBT_USB_MANAGED_HOOK(UsbManaged::close(this)); }
 
 #endif
 
