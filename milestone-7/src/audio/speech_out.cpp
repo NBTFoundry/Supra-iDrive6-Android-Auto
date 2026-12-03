@@ -3,6 +3,9 @@
 #include "audio/speech_out.hpp"
 #include "audio/focus_volume_quiet.hpp"
 #include "audio/speech_format.hpp"
+#ifdef NBT_SPEECH_MIX
+#include "audio/speech_mix.hpp"   // NBTFoundry seam S9
+#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,6 +148,9 @@ void SpeechOut::init(const SpeechConfig& cfg) {
         printf("[Speech] spoken nav prompts: off (NBT_SPEECH: on by default in browser mode, =1 in Bluetooth mode)\n");
         return;
     }
+#ifdef NBT_SPEECH_MIX
+    if (SpeechMix::init()) return;   // NBTFoundry seam S9: the prompts through NBT Manager's mixer
+#endif
     src_ = cfg.src;
     sink_ = cfg.sink;
     endpoint_ = cfg.endpoint;
@@ -168,6 +174,9 @@ void SpeechOut::init(const SpeechConfig& cfg) {
 }
 
 bool SpeechOut::takesPrompt(uint64_t now) const {
+#ifdef NBT_SPEECH_MIX
+    if (SpeechMix::on()) return SpeechMix::takesPrompt();   // NBTFoundry seam S9
+#endif
     if (!ready_) return false;
     pthread_mutex_lock(&lock_);
     const bool ok = focus_.takesPrompt(now) && ep_fails_ < kMaxOpenFails;
@@ -176,6 +185,9 @@ bool SpeechOut::takesPrompt(uint64_t now) const {
 }
 
 void SpeechOut::frame(const uint8_t* pcm, size_t len) {
+#ifdef NBT_SPEECH_MIX
+    if (SpeechMix::on()) return SpeechMix::frame(pcm, len);   // NBTFoundry seam S9
+#endif
     if (!ready_ || !speech_) return;
     for (size_t i = 0; i + 1 < len; i += 2) {
         int v = (int16_t)(pcm[i] | (pcm[i + 1] << 8));
@@ -194,6 +206,9 @@ void SpeechOut::frame(const uint8_t* pcm, size_t len) {
 }
 
 void SpeechOut::state(bool started, uint32_t rate, uint32_t channels) {
+#ifdef NBT_SPEECH_MIX
+    if (SpeechMix::on()) return SpeechMix::state(started, rate, channels);   // NBTFoundry seam S9
+#endif
     if (!ready_ || !speech_) return;
     const uint64_t now = nowMs();
     if (!started) {
@@ -311,6 +326,9 @@ void SpeechOut::tickThread() {
 }
 
 void SpeechOut::onSessionEnded() {
+#ifdef NBT_SPEECH_MIX
+    if (SpeechMix::on()) return SpeechMix::sessionEnded();   // NBTFoundry seam S9
+#endif
     if (!ready_ || !speech_) return;
     pthread_mutex_lock(&lock_);
     const bool releasing = focus_.sessionEnded(nowMs());
@@ -320,6 +338,9 @@ void SpeechOut::onSessionEnded() {
 }
 
 bool SpeechOut::stop() {
+#ifdef NBT_SPEECH_MIX
+    SpeechMix::stop();   // NBTFoundry seam S9 (nothing of the rest started then)
+#endif
     if (tick_valid_) {
         tick_stop_ = true;
         pthread_join(tick_, NULL);

@@ -12,6 +12,9 @@
 // answered).
 
 #include "audio/a2i_stream.hpp"
+#ifdef NBT_MIC_FEED
+#include "audio/mic_feed.hpp"   // NBTFoundry seam S10
+#endif
 #include <stddef.h>
 #include <stdint.h>
 
@@ -30,7 +33,12 @@ public:
     MicUplink(MicDataCallback cb, void* user) : mic_("mic"), cb_(cb), user_(user) {}
     // Opens the endpoint on first use, then starts the capture (already running: true).
     bool start();
-    void stop() { mic_.stop(); }
+    void stop() {
+#ifdef NBT_MIC_FEED
+        if (MicFeed::stop()) return;   // NBTFoundry seam S10
+#endif
+        mic_.stop();
+    }
 
 private:
     MicUplink(const MicUplink&);
