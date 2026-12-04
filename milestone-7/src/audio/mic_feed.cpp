@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 NBTFoundry. A file of NBTFoundry's fork, not of NBT-AAD: seam S10 (audio/mic_feed.hpp).
 #include "audio/mic_feed.hpp"
+#ifdef NBT_MANAGER_ONLY
+#include "nbt_manager_only.hpp"
+#endif
 
 #include <errno.h>
 #include <fcntl.h>
@@ -116,6 +119,13 @@ bool MicFeed::available() {
 
 bool MicFeed::start(Callback cb, void* user) {
     Feed* f = feed();
+#ifdef NBT_MANAGER_ONLY
+    if (!f) {   // nbt_manager_only.hpp: the manager's microphone or none; true keeps MicUplink from its own capture
+        static bool said = false;
+        managerOnlyOff(&said, "Mic", "the capability mic (NBT_MIC_FD): the car's microphone");
+        return true;
+    }
+#endif
     if (!f) return false;
     pthread_mutex_lock(&f->lock);
     f->cb = cb;

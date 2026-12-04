@@ -7,6 +7,9 @@
 #include "usb_direct.hpp"
 
 #include "nbt/app/accessory.hpp"
+#ifdef NBT_MANAGER_ONLY
+#include "nbt_manager_only.hpp"
+#endif
 
 #include <errno.h>
 #include <pthread.h>
@@ -68,13 +71,22 @@ bool received(int, const uint8_t* data, size_t size, void* user) {
 
 } // namespace
 
+#ifndef NBT_MANAGER_ONLY
 bool UsbManaged::managed() {
     pthread_once(&g_once, setup);
     return g_managed;
 }
+#endif
 
 bool UsbManaged::start(UsbDirect*) {
-    if (!g_accessory) return false;
+    pthread_once(&g_once, setup);
+    if (!g_accessory) {
+#ifdef NBT_MANAGER_ONLY
+        static bool said = false;
+        managerOnlyOff(&said, "UsbManaged", "the capability accessory (NBT_ACCESSORY_FD): phones on USB");
+#endif
+        return false;
+    }
     aoap::Identity id;
     aoap::fillIdentity(id, getenv("NBT_USB_MANUFACTURER"), getenv("NBT_USB_MODEL"));
     const app::Accessory::Identity identity = { id.manufacturer, id.model, id.description,

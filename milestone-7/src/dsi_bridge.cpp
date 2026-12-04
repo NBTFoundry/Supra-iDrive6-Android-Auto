@@ -4,6 +4,9 @@
 
 #include "dsi_bridge.hpp"
 #include "dsi_client.hpp"
+#ifdef NBT_MANAGER_ONLY
+#include "nbt_manager_only.hpp"
+#endif
 
 #include "nbt/app/dsi.hpp"
 #include "nbt/dsi_wire.h"
@@ -67,13 +70,20 @@ const char* why(int error) {
 
 } // namespace
 
+#ifndef NBT_MANAGER_ONLY
 bool DsiBridge::managed() {
     pthread_once(&g_once, setup);
     return g_managed;
 }
+#endif
 
 bool DsiBridge::open(DsiClient* c, const char* iface, const char* role, int major, int minor) {
     char name[NBT_DSI_WIRE_NAME_MAX + 2];
+    pthread_once(&g_once, setup);
+#ifdef NBT_MANAGER_ONLY
+    static bool said = false;
+    if (!g_dsi) managerOnlyOff(&said, "DsiBridge", "the capability dsi (NBT_DSI_FD): iDrive's DSI services");
+#endif
     if (!g_dsi || !iface || !role) return false;
     if (number(c) >= 0) { printf("[DsiBridge] open: this client is already open\n"); return false; }
     snprintf(name, sizeof(name), "%s.%s", role, iface);

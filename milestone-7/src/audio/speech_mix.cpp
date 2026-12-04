@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 NBTFoundry. A file of NBTFoundry's fork, not of NBT-AAD: seam S9 (audio/speech_mix.hpp).
 #include "audio/speech_mix.hpp"
+#ifdef NBT_MANAGER_ONLY
+#include "nbt_manager_only.hpp"
+#endif
 
 #include <errno.h>
 #include <pthread.h>
@@ -213,15 +216,29 @@ bool SpeechMix::init() {
     if (g_mix) return true;
     const char* off = getenv("NBT_SPEECH_MIX");
     const char* mixer = getenv("NBT_AUDIO_MIXER");
+#ifdef NBT_MANAGER_ONLY
+    // nbt_manager_only.hpp: the mixer or no prompts; true keeps SpeechOut from its own endpoint.
+    if (!mixer || !*mixer) {
+        static bool said = false;
+        managerOnlyOff(&said, "Speech", "its audio mixer (NBT_AUDIO_MIXER): voice prompts");
+        return true;
+    }
+    off = NULL;
+#endif
     if ((off && strcmp(off, "0") == 0) || !mixer || !*mixer) return false;
     Mix* m = new Mix();
     m->queue = (uint8_t*)malloc(kQueueBytes);
     if (!m->queue || !connect(*m)) {
-        printf("[Speech] NBT Manager's mixer %s does not take prompts: the daemon's own nav prompt channel\n", mixer);
         m->prompts.close();
         free(m->queue);
         delete m;
+#ifdef NBT_MANAGER_ONLY
+        printf("[Speech] NBT Manager's mixer %s does not take prompts: no voice prompts\n", mixer);
+        return true;
+#else
+        printf("[Speech] NBT Manager's mixer %s does not take prompts: the daemon's own nav prompt channel\n", mixer);
         return false;
+#endif
     }
     pthread_mutex_init(&m->lock, NULL);
     pthread_cond_init(&m->wake, NULL);
