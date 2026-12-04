@@ -131,6 +131,9 @@
 #include "cluster/ric_media.hpp"
 #include "cluster/ric_list_client.hpp"
 #include "gesture_sniff.hpp"
+#ifdef NBT_MANAGER_ONLY
+#include "nbt_manager_only.hpp"   // NBTFoundry seam S17
+#endif
 #include <termios.h>
 
 #include <stdio.h>
@@ -2492,6 +2495,9 @@ int main(int argc, char* argv[]) {
     printf("====================================================\n");
     printf("----------------------------------------------------\n");
 
+#ifdef NBT_MANAGER_ONLY
+    nbt::managerOnlyEnv();   // NBTFoundry seam S17
+#endif
     if (!ctlClaimOrForward()) return 0;   // a daemon is already running (second start from the iDrive menu)
 
     // Child processes (audioconn, LayerManagerControl, pfctl, arp, ifconfig) inherit our environment, which comes from

@@ -19,8 +19,13 @@ namespace nbt {
 class DsiClient;
 
 struct DsiBridge {
-    // Whether NBT_DSI_FD was given (the first call sets the channel up, once per process).
+    // Whether NBT_DSI_FD was given (the first call sets the channel up, once per process). Always with
+    // NBT_MANAGER_ONLY (nbt_manager_only.hpp): then a missing channel leaves every DSI client unattached.
+#ifdef NBT_MANAGER_ONLY
+    static bool managed() { return true; }
+#else
     static bool managed();
+#endif
     static bool open(DsiClient* c, const char* iface, const char* role, int major, int minor);
     static bool request(DsiClient* c, uint32_t id, const std::vector<uint8_t>& payload);
     static bool notify(DsiClient* c, uint32_t attr);

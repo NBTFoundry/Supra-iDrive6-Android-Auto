@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 NBTFoundry. A file of NBTFoundry's fork, not of NBT-AAD: seam S6 (most/bridge.hpp).
 #include "most/bridge.hpp"
+#ifdef NBT_MANAGER_ONLY
+#include "nbt_manager_only.hpp"
+#endif
 
 #include "most/client.hpp"
 #include "most/registry.hpp"
@@ -231,6 +234,14 @@ void* bridgeLoop(void*) {
 
 bool Bridge::start(Client& c) {
     const char* e = getenv("NBT_MOST_FD");
+#ifdef NBT_MANAGER_ONLY
+    // nbt_manager_only.hpp: the manager's MOST or none; true keeps the client from opening its own DSI connection.
+    static bool said = false;
+    if (!e || !*e || mostFd() < 0) {
+        managerOnlyOff(&said, "MOST", "the capability most (NBT_MOST_FD): MOST");
+        return true;
+    }
+#endif
     if (!e || !*e || g_link.client) return false;
     long fd = mostFd();
     if (fd < 0) {

@@ -24,8 +24,13 @@ class UsbDirect;
 class UsbDirectLink;
 
 struct UsbManaged {
-    // Whether NBT_ACCESSORY_FD was given (the first call sets the channel up, once per process).
+    // Whether NBT_ACCESSORY_FD was given (the first call sets the channel up, once per process). Always with
+    // NBT_MANAGER_ONLY (nbt_manager_only.hpp): then a missing channel leaves phones on USB off.
+#ifdef NBT_MANAGER_ONLY
+    static bool managed() { return true; }
+#else
     static bool managed();
+#endif
 
     static bool start(UsbDirect* owner);   // a session with the daemon's identity
     static std::vector<std::string> accessories();
@@ -50,9 +55,13 @@ struct UsbManaged {
         if (UsbManaged::managed()) return call; \
     } while (0)
 
+// Whether a link holds io-usb objects of its own (false for a managed one).
+#define NBT_USB_DIRECT_OBJECTS (!UsbManaged::managed())
+
 #else
 #define NBT_USB_MANAGED_HOOK(call) \
     do { \
     } while (0)
+#define NBT_USB_DIRECT_OBJECTS true
 #endif // NBT_USB_MANAGED
 #endif

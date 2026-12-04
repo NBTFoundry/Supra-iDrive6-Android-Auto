@@ -141,6 +141,7 @@ bool UsbDirect::start() {
 }
 
 void UsbDirect::stop() {
+    NBT_USB_MANAGED_HOOK(void());   // NBTFoundry seam S16 (the manager's channel stays with the process)
     releaseAoapDriver();
     if (!conn_) return;
     usbd_disconnect(conn_);
@@ -717,6 +718,7 @@ UsbDirectLink::UsbDirectLink(UsbDirect* owner, const std::string& key, struct us
 
 // Only reached with nothing queued in io-usb (close() leaks the link otherwise).
 UsbDirectLink::~UsbDirectLink() {
+    if (NBT_USB_DIRECT_OBJECTS) {   // NBTFoundry seam S16: a managed link holds none
     for (size_t i = 0; i < slots_.size(); ++i) {
         if (slots_[i].urb) usbd_free_urb(slots_[i].urb);
         if (slots_[i].buf) usbd_free(slots_[i].buf);
@@ -726,6 +728,7 @@ UsbDirectLink::~UsbDirectLink() {
     if (in_) usbd_close_pipe(in_);
     if (out_) usbd_close_pipe(out_);
     if (dev_) usbd_detach(dev_);
+    }
     pthread_cond_destroy(&cv_);
     pthread_mutex_destroy(&mu_);
 }

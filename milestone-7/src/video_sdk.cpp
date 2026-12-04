@@ -23,8 +23,12 @@ SdkVideo::~SdkVideo() {
 }
 
 bool SdkVideo::wanted() {
+#ifdef NBT_MANAGER_ONLY
+    return true;   // the SDK's decoder only (nbt_manager_only.hpp): NBT_VIDEO_DECODER=aad is not offered
+#else
     const char* e = getenv("NBT_VIDEO_DECODER");
     return !(e && strcmp(e, "aad") == 0);
+#endif
 }
 
 bool SdkVideo::isOpen() {

@@ -20,6 +20,10 @@
 #include <sys/time.h>
 
 #include "nbt/app/someip.hpp"
+#ifdef NBT_MANAGER_ONLY
+#include <errno.h>
+#include "nbt_manager_only.hpp"
+#endif
 
 namespace nbt {
 
@@ -54,7 +58,17 @@ inline app::Someip* someipManaged() {
 
 // When NBT Manager carries the connection to `host`:`port` (the KOMBI): true, with *fd the link, its reads and writes
 // timing out after io_ms, or -1 and errno (EACCES: not in the policy). False: connect directly.
+// With NBT_MANAGER_ONLY (nbt_manager_only.hpp) always true: any other connection, or none granted, is -1 (EACCES).
 inline bool someipConnect(const char* host, int port, int connect_ms, int io_ms, int* fd) {
+#ifdef NBT_MANAGER_ONLY
+    if (!host || strcmp(host, kSomeipKombiHost) != 0 || port != kSomeipKombiPort || !someipManaged()) {
+        static bool said = false;
+        if (!someipManaged()) managerOnlyOff(&said, "SOMEIP", "the capability someip (NBT_SOMEIP_FD): the KOMBI");
+        *fd = -1;
+        errno = EACCES;
+        return true;
+    }
+#endif
     if (!host || strcmp(host, kSomeipKombiHost) != 0 || port != kSomeipKombiPort) return false;
     app::Someip* link = someipManaged();
     if (!link) return false;
@@ -74,6 +88,9 @@ inline bool someipConnect(const char* host, int port, int connect_ms, int io_ms,
 // directly.
 inline bool someipSendNow(const struct sockaddr_in& to, const uint8_t* messages, const size_t* sizes, size_t count) {
     app::Someip* link = someipSlot();
+#ifdef NBT_MANAGER_ONLY
+    if (!link || to.sin_addr.s_addr != htonl(kSomeipKombiIp) || to.sin_port != htons(kSomeipKombiPort)) return true;
+#endif
     if (!link || to.sin_addr.s_addr != htonl(kSomeipKombiIp) || to.sin_port != htons(kSomeipKombiPort)) return false;
     const uint8_t* each[8];
     size_t offset = 0;
