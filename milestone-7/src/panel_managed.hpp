@@ -26,12 +26,19 @@ inline bool panelValueIs(const char* value, int picture, int overlay, int bar) {
 
 // Whether NBT Manager composes this daemon's surfaces: NBT_PANEL names them, and the picture is on 1282 (the
 // default NBT_AA_SURFACE; never 1280, CarPlay's). Read once.
+// With NBT_MANAGER_ONLY (nbt_manager_only.hpp) always: without the grant nothing places the surfaces.
 inline bool panelManaged() {
     static int managed = -1;
     if (managed < 0) {
         const char* panel = getenv("NBT_PANEL");
         const char* surface = getenv("NBT_AA_SURFACE");
         const bool ours = panelValueIs(panel, 1282, 1281, 1283) && (!surface || !*surface || !strcmp(surface, "1282"));
+#ifdef NBT_MANAGER_ONLY
+        if (!ours) printf("[Panel] NBT Manager did not give this daemon's surfaces (NBT_PANEL=%s): nothing places them\n",
+                          panel ? panel : "");
+        managed = 1;
+        return true;
+#endif
         if (panel)
             printf(ours ? "[Panel] NBT Manager composes surfaces %s (NBT_PANEL): no LayerManagerControl for them\n"
                         : "[Panel] NBT_PANEL=%s does not name this daemon's surfaces: it places them itself\n",

@@ -2655,6 +2655,9 @@ int main(int argc, char* argv[]) {
     printf("====================================================\n");
     printf("----------------------------------------------------\n");
 
+#ifdef NBT_MANAGER_ONLY
+    nbt::managerOnlyEnv();   // NBTFoundry seam S17
+#endif
     if (!ctlClaimOrForward()) return 0;   // a daemon is already running (second start from the iDrive menu)
 
     signal(SIGINT,  signalHandler);

@@ -354,6 +354,10 @@ bool VideoManager::init(uint32_t width, uint32_t height, uint32_t fps, bool (*st
                "with the factory CarPlay until then)\n", aaWindowId());
     }
 
+#ifdef NBT_SDK_VIDEO
+    if (!SdkVideoHooks::active())   // NBTFoundry seam S7: the SDK's decoder has its own renderer connection
+#endif
+    {
     // 14. Preload libstrm.so (RTLD_GLOBAL) so strm_dict_* symbols are available to libmmrndclient.so
     const char* strm_paths[] = {
         "/opt/conn/lib/carplay/libstrm.so.1",
@@ -478,6 +482,7 @@ bool VideoManager::init(uint32_t width, uint32_t height, uint32_t fps, bool (*st
         }
     } else {
         printf("[VideoManager] Notice: libmmrndclient.so not found via dlopen\n");
+    }
     }
 
     if (stopRequested && stopRequested()) { stop(); return false; }
