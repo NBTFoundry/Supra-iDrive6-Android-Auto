@@ -9,6 +9,7 @@
 #ifdef NBT_MIC_FEED
 #include "audio/mic_feed.hpp"
 #endif
+#include "panel_managed.hpp"
 #include "car_link_wifi.hpp"
 #ifdef NBT_CAR_PROFILE_SDK
 #include "car_profile_sdk.hpp"
@@ -20,16 +21,12 @@
 #ifdef NBT_SPEECH_MIX
 #include "audio/speech_mix.hpp"
 #endif
-#ifdef NBT_MANAGED_PANEL
-#include "panel_managed.hpp"
-#endif
 #ifdef NBT_DSI_BRIDGE
 #include "dsi_bridge.hpp"
 #endif
 #include "usb_managed.hpp"
-#ifdef NBT_MANAGER_ONLY
 #include "nbt_manager_only.hpp"
-#endif
+#include "route_managed.hpp"
 #ifdef NBT_AUDIO_ROUTE_SDK
 #include "audio/audio_route_sdk.hpp"
 #endif

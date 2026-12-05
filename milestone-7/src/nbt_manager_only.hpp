@@ -10,18 +10,26 @@
 //   S7  video          the SDK's decoder always (NBT_VIDEO_DECODER=aad ignored)
 //   S9  voice prompts  no prompts without NBT Manager's mixer
 //   S10 microphone     no microphone without NBT_MIC_FD
-//   S11 panel          never LayerManagerControl for the daemon's surfaces
+//   S11 panel          never LayerManagerControl: NBT Manager composes the panel (S21: the panel size from Screen)
 //   S12 SOME/IP        no connection but the KOMBI's, through the manager
 //   S15 DSI            DSI clients through the manager only
 //   S16 USB            phones on USB through the manager only
 //   audio/a2i_off.cpp  replaces audio/a2i_stream.cpp: no A2I endpoint of the daemon's own
 //   managerOnlyEnv()   the firewall is the manager's (capability `net`): never 'pfctl -d' or rules of the daemon's
-//                      own; touches only from the manager's relay (NBT_TOUCH_PORT), never the car's port
+//                      own (NBT_PF_ALLOWED: neither is built, nor the --pf-* commands); touches only from the
+//                      manager's relay (NBT_TOUCH_PORT), never the car's port
 #ifndef NBT_MANAGER_ONLY_HPP
 #define NBT_MANAGER_ONLY_HPP
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+#ifdef NBT_MANAGER_ONLY
+#define NBT_PF_ALLOWED false
+#else
+#define NBT_PF_ALLOWED true
+#endif
 
 namespace nbt {
 
@@ -37,6 +45,7 @@ inline void managerOnlyOff(bool* said, const char* part, const char* what) {
 inline void managerOnlyEnv() {
     setenv("NBT_KEEP_PF", "1", 1);   // the manager opened the daemon's port for this run
     setenv("NBT_PF_AUTO", "0", 1);   // and no rules are written into the car's pf.conf
+    setenv("NBT_AA_SURFACE", "1282", 1);   // the picture on its own surface, never CarPlay's 1280 (seam S11)
     unsetenv("NBT_TOUCH_PROBE");
     setenv("NBT_TOUCH_CONNECT", "0", 1);
     const char* port = getenv("NBT_TOUCH_PORT");
@@ -44,6 +53,11 @@ inline void managerOnlyEnv() {
         bool said = false;
         setenv("NBT_TOUCH_FWD", "0", 1);
         managerOnlyOff(&said, "Main", "touch");
+    }
+    const char* panel = getenv("NBT_PANEL");
+    if (!panel || strcmp(panel, "1282,1281,1283") != 0) {
+        bool said = false;
+        managerOnlyOff(&said, "Panel", "this daemon's surfaces (NBT_PANEL): nothing places them");
     }
     printf("[Main] NBT Manager only: firewall, touch and the car's services through the manager\n");
 }
