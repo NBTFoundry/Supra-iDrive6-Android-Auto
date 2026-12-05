@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "audio/audio_route.hpp"
+#ifdef NBT_AUDIO_ROUTE_SDK
+#include "audio/audio_route_sdk.hpp"   // NBTFoundry seam S23: audioconn through the SDK
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -108,6 +111,9 @@ double routeUpSec() {
 
 int runOnce(const std::string& command, int maxLines = 20) {
     printf("[AudioRoute] [%9.3f] exec: %s\n", routeUpSec(), command.c_str());
+#ifdef NBT_AUDIO_ROUTE_SDK
+    int status = audiosdk::run(command, maxLines);
+#else
     FILE* pipe = popen(command.c_str(), "r");
     if (!pipe) {
         printf("[AudioRoute] popen failed\n");
@@ -125,6 +131,7 @@ int runOnce(const std::string& command, int maxLines = 20) {
         }
     }
     int status = pclose(pipe);
+#endif
     printf("[AudioRoute] [%9.3f] exit status %d\n", routeUpSec(), status);
     return status;
 }
@@ -205,6 +212,9 @@ bool AudioRoute::configure() {
 
     const char* env_suffix = getenv("NBT_AUDIOCONN_SUFFIX");
     if (env_suffix) suffix_ = env_suffix;
+#ifdef NBT_AUDIO_ROUTE_SDK
+    return audiosdk::configure(path_, suffix_);
+#endif
 
     const char* candidates[3] = {
         getenv("NBT_AUDIOCONN"),
