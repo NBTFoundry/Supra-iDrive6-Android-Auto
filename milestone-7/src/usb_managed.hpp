@@ -32,6 +32,7 @@ struct UsbManaged {
     static bool managed();
 #endif
 
+    static bool granted();                 // whether the manager gave the channel (phones on USB usable)
     static bool start(UsbDirect* owner);   // a session with the daemon's identity
     static std::vector<std::string> accessories();
     static UsbDirectLink* open(UsbDirect* owner, const std::string& key);

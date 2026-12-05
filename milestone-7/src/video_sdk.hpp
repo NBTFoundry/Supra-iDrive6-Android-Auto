@@ -68,7 +68,13 @@ private:
 // The video manager's calls (its friend: its window, group and keyframe state). No-ops when !active().
 class SdkVideoHooks {
 public:
+#ifdef NBT_MANAGER_ONLY
+    // Seam S17: always the SDK's decoder, a constant so that NBT-AAD's own is left out of the build.
+    static bool active() { make(); return true; }
+#else
     static bool active();
+#endif
+    static void make();
     static bool open(VideoManager& v);
     static void close();
     static void restart();
