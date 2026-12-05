@@ -2,6 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // See gesture_sniff.hpp.
 #include "gesture_sniff.hpp"
+#include "car_link_managed.hpp"   // NBTFoundry seam S20
 
 #include <errno.h>
 #include <fcntl.h>
@@ -77,6 +78,9 @@ Sniffer::Sniffer() : fn_(NULL), user_(NULL), running_(false), started_(false) {}
 Sniffer::~Sniffer() { stop(); }
 
 bool Sniffer::start(GestureFn fn, void* user) {
+#ifdef NBT_CAR_LINK_MANAGED
+    if (carlink::tapManaged()) return carlink::gestureStart(fn, user);   // NBTFoundry seam S20
+#endif
     if (started_) return true;
     fn_ = fn;
     user_ = user;
@@ -93,6 +97,9 @@ bool Sniffer::start(GestureFn fn, void* user) {
 }
 
 void Sniffer::stop() {
+#ifdef NBT_CAR_LINK_MANAGED
+    if (carlink::tapManaged()) return carlink::gestureStop();   // NBTFoundry seam S20
+#endif
     if (!started_) return;
     running_ = false;
     pthread_join(thread_, NULL);   // reads time out every 250 ms

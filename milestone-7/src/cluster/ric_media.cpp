@@ -5,6 +5,7 @@
 #ifdef NBT_SOMEIP_LINK
 #include "cluster/someip_link.hpp"   // NBTFoundry seam S12
 #endif
+#include "car_link_managed.hpp"   // NBTFoundry seam S20
 #include "nbt_env.hpp"
 
 #include <errno.h>
@@ -249,6 +250,9 @@ private:
 #endif
 
 FrameSource* defaultSource(const std::string& ifname, uint32_t ip) {
+#ifdef NBT_CAR_LINK_MANAGED
+    if (carlink::tapManaged()) return carlink::kombiSource();   // NBTFoundry seam S20
+#endif
 #ifdef __QNXNTO__
     return new BpfSource(ifname, ip);
 #else

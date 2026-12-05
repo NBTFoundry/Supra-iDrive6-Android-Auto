@@ -134,6 +134,7 @@
 #ifdef NBT_MANAGER_ONLY
 #include "nbt_manager_only.hpp"   // NBTFoundry seam S17
 #endif
+#include "car_link_managed.hpp"   // NBTFoundry seams S18-S20
 #include <termios.h>
 
 #include <stdio.h>
@@ -730,6 +731,7 @@ static void writeStatus(const char* state) {
 // (CarPlay hotspot 172.16.224.x, Wi-Fi Direct 172.16.222.x, or NBT_AP_IP's). It used to look for 172.16.224. only and
 // so reported "none" for every Wi-Fi Direct run.
 static void logStations(const char* tag) {
+    if (!NBT_WFD_OWN_ALLOWED) return;   // NBTFoundry seam S18: no arp through the manager
     std::string net = nbt::subnetPrefix24(nbt::wirelessListenIp());
     if (net.empty()) net = "172.16.224.";
     FILE* p = popen("arp -an", "r");
@@ -862,15 +864,16 @@ static void noteSppLinkEnd(const char* path, bool spoke) {
 static int openSppNode(const char* pinned, char* path, size_t pathLen) {
     if (pinned) {
         snprintf(path, pathLen, "%s", pinned);
-        return open(path, O_RDWR);
+        return NBT_SPP_OPEN_PATH(path);   // NBTFoundry seam S19
     }
     configureSppSilence();
+    NBT_SPP_SCAN();   // NBTFoundry seam S19
     const uint32_t now = monoSecs();
     int fd = -1;
     for (int i = 0; i < kSppNodes; ++i) {
         char p[32];
         snprintf(p, sizeof(p), "/dev/btspp%d", i);
-        if (access(p, F_OK) != 0) {
+        if (NBT_SPP_GONE(i, p)) {   // NBTFoundry seam S19
             if (g_sppForeign[i] || g_sppSilence.onHold(i, now) || g_sppCarOwned[i])
                 printf("[Wireless] %s is gone; it will be tried again when it comes back\n", p);
             g_sppForeign[i] = false;
@@ -896,7 +899,7 @@ static int openSppNode(const char* pinned, char* path, size_t pathLen) {
         if (g_sppSilence.releaseIfExpired(i, now))
             printf("[Wireless] hold on %s is over: trying it again\n", p);
         if (g_sppForeign[i] || g_sppSilence.onHold(i, now) || g_sppCarOwned[i] || fd >= 0) continue;
-        fd = open(p, O_RDWR);
+        fd = NBT_SPP_OPEN(i, p);   // NBTFoundry seam S19
         if (fd >= 0) snprintf(path, pathLen, "%s", p);
     }
     if (fd < 0) { snprintf(path, pathLen, "/dev/btspp0"); errno = ENOENT; }
@@ -976,7 +979,7 @@ static bool wfdOwnMode() {
 // group then runs on it). Before that, NBT_WFD_OWN_PASS=auto leaves a car with a usable WFDPass.conf alone. Tries at
 // most every kWfdOwnRetrySec.
 static bool ensureWfdOwn() {
-    if (!wfdOwnMode()) return false;
+    if (!NBT_WFD_OWN_ALLOWED || !wfdOwnMode()) return false;   // NBTFoundry seam S18
     if (g_wfdOwnLost) {
         // Never while a session runs: the wireless thread only calls this between sessions.
         g_wfdOwnLost = false;
@@ -1124,6 +1127,10 @@ static bool apConfigPresent(const char* cfg) {
     // DIRECT (checkbox or NBT_ALT_WIFI): the Wi-Fi Direct group counts as a usable Wi-Fi even when the car has no CarPlay
     // hotspot config at all (cars without the CarPlay licence). Quiet: this runs every kApCfgRecheckSec.
     nbt::AltWifiMode m = nbt::altWifiMode();
+#ifdef NBT_CAR_LINK_MANAGED
+    if (nbt::carlink::wifiManaged())   // NBTFoundry seam S18
+        return nbt::carlink::wifiKnown(m != nbt::ALT_WIFI_CARPLAY, m != nbt::ALT_WIFI_DIRECT);
+#endif
     if (m != nbt::ALT_WIFI_CARPLAY) {
         // nbt-aad's own passphrase needs no WFDPass.conf at all (cars that never wrote one).
         if (ensureWfdOwn()) return true;
@@ -1140,6 +1147,10 @@ static bool apConfigPresent(const char* cfg) {
 }
 
 static void logNoApConfig(const char* cfg) {
+#ifdef NBT_CAR_LINK_MANAGED
+    if (nbt::carlink::wifiManaged())   // NBTFoundry seam S18
+        return nbt::carlink::logNoNetwork(nbt::altWifiMode() == nbt::ALT_WIFI_DIRECT, kApCfgRecheckSec);
+#endif
     if (nbt::altWifiMode() == nbt::ALT_WIFI_DIRECT) {
         nbt::WfdMissing m = g_wfdMissing ? (nbt::WfdMissing)g_wfdMissing : nbt::WFD_MISSING_PASS;
         printf("[Wireless] %s: NBT_ALT_WIFI=DIRECT has no CarPlay fallback, so wireless Android Auto is unavailable, "
@@ -1327,7 +1338,14 @@ static void* wirelessThread(void*) {
         //   DIRECT   the car's Wi-Fi Direct group only, no hotspot fallback
         std::vector<ApChoice> directChoices;   // the Wi-Fi Direct group (wfd0)
         std::vector<ApChoice> cpChoices;       // the CarPlay hotspot (iap2.cfg / iap2_Wifi.cfg)
-        if (altMode != nbt::ALT_WIFI_CARPLAY) {
+#ifdef NBT_CAR_LINK_MANAGED
+        const bool carLinkManaged = nbt::carlink::wifiManaged();   // NBTFoundry seam S18
+        if (carLinkManaged && altMode != nbt::ALT_WIFI_CARPLAY) nbt::carlink::wifiChoices(true, wfdIfn, directChoices);
+        if (carLinkManaged && altMode != nbt::ALT_WIFI_DIRECT) nbt::carlink::wifiChoices(false, ifn, cpChoices);
+#else
+        const bool carLinkManaged = false;
+#endif
+        if (!carLinkManaged && altMode != nbt::ALT_WIFI_CARPLAY) {
             nbt::ApInfo wfd;
             std::string used;
             // DIRECT: nbt-aad's own passphrase first (wfd_own.hpp); the car's WFDPass.conf only when that failed.
@@ -1383,7 +1401,7 @@ static void* wirelessThread(void*) {
                     wpsShown = true;
             }
         }
-        if (altMode != nbt::ALT_WIFI_DIRECT) {
+        if (!carLinkManaged && altMode != nbt::ALT_WIFI_DIRECT) {
             if (cfg) {
                 nbt::ApInfo a;
                 if (!nbt::loadCarPlayApConfig(cfg, a)) {
@@ -1440,7 +1458,7 @@ static void* wirelessThread(void*) {
                        apPath.c_str(), (unsigned)(apIdx % apCount) + 1, (unsigned)apCount);
             }
         }
-        nbt::fillApNetworkInfo(chosen.ifn, ap);
+        if (!carLinkManaged) nbt::fillApNetworkInfo(chosen.ifn, ap);   // the manager's answer holds them
         if (ap.ip.empty()) {
             printf("[Wireless] no IP on %s, retry\n", chosen.ifn);
             close(fd);
@@ -2467,8 +2485,9 @@ int main(int argc, char* argv[]) {
     }
     // One-shot child of DIRECT mode (wfd_own.cpp): sets nbt-aad's passphrase on the car's Wi-Fi Direct group through
     // the car's connection manager. Started by the daemon with LD_LIBRARY_PATH=/opt/conn/lib; prints its own result.
-    if (argc > 1 && !strcmp(argv[1], "--wfd-own")) return nbt::runWfdOwnCommand(argc, argv);
-    if (argc > 1 && !strcmp(argv[1], "--wfd-own-status")) return nbt::runWfdStatusCommand();
+    if (NBT_WFD_OWN_ALLOWED && argc > 1 && !strcmp(argv[1], "--wfd-own")) return nbt::runWfdOwnCommand(argc, argv);
+    if (NBT_WFD_OWN_ALLOWED && argc > 1 && !strcmp(argv[1], "--wfd-own-status"))   // NBTFoundry seam S18
+        return nbt::runWfdStatusCommand();
     if (argc > 1 && (!strcmp(argv[1], "--license") || !strcmp(argv[1], "--licence"))) {
         nbt::printNbtAadLicense();
         return 0;
@@ -2813,7 +2832,7 @@ int main(int argc, char* argv[]) {
             pthread_detach(wt);
             printf("[Main] Wireless bring-up thread started (port %u)\n", (unsigned)g_aaPort);
         }
-        if (wfdOwnMode() && nbt::wfdWatchSec() > 0) {
+        if (NBT_WFD_OWN_ALLOWED && wfdOwnMode() && nbt::wfdWatchSec() > 0) {
             pthread_t ww;
             if (pthread_create(&ww, NULL, &wfdWatchThread, NULL) == 0) pthread_detach(ww);
         }

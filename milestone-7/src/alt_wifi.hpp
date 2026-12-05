@@ -21,6 +21,7 @@
 // Header-only so the host test (tests/test_alt_wifi.cpp) runs without the QNX build.
 #include "wireless_setup.hpp"
 #include "nbt_paths.hpp"
+#include "car_link_wifi.hpp"   // NBTFoundry seam S18
 
 #include <ctype.h>
 #include <errno.h>
@@ -309,6 +310,9 @@ inline bool parseIfconfigIpv4(const std::string& text, std::string& ip) {
 
 inline bool interfaceIpv4(const char* ifname, std::string& ip) {
     if (!ifname || !*ifname) return false;
+#ifdef NBT_CAR_LINK_MANAGED
+    if (carlink::wifiManaged()) return carlink::interfaceIpv4(ifname, ip);   // NBTFoundry seam S18
+#endif
     char cmd[96];
     snprintf(cmd, sizeof(cmd), "/sbin/ifconfig %s", ifname);
     FILE* p = popen(cmd, "r");
@@ -721,6 +725,9 @@ inline std::string mwuCommand(const std::string& body, int timeout_ms, std::stri
 // Is Wi-Fi Direct usable: does the interface hold a real IPv4 address? A wfd0 that is UP with 0.0.0.0 is no
 // better than a missing one - no phone can join it. This is the measured form of "is wfd0 there".
 inline bool wfdInterfaceHasAddress(const char* ifname, std::string* why = NULL) {
+#ifdef NBT_CAR_LINK_MANAGED
+    if (carlink::wifiManaged()) return carlink::interfaceHasAddress(ifname, why);   // NBTFoundry seam S18
+#endif
     char cmd[96];
     snprintf(cmd, sizeof(cmd), "/sbin/ifconfig %s", ifname ? ifname : "wfd0");
     FILE* p = popen(cmd, "r");
