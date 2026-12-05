@@ -14,6 +14,7 @@
 //   S12 SOME/IP        no connection but the KOMBI's, through the manager
 //   S15 DSI            DSI clients through the manager only
 //   S16 USB            phones on USB through the manager only
+//   S24 favourites     the strip only from the manager's copies of iDrive's bar (capture): none without NBT_CAPTURE_FD
 //   audio/a2i_off.cpp  replaces audio/a2i_stream.cpp: no A2I endpoint of the daemon's own
 //   managerOnlyEnv()   the firewall is the manager's (capability `net`): never 'pfctl -d' or rules of the daemon's
 //                      own (NBT_PF_ALLOWED: neither is built, nor the --pf-* commands); touches only from the

@@ -12,6 +12,9 @@
 #include "favourite_picker.hpp"
 #include "favourite_release.hpp"
 #include "favourite_owner.hpp"
+#ifdef NBT_FAVOURITE_CAPTURE   // NBTFoundry S24
+#include "favourite_capture.hpp"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,10 +31,17 @@ extern char** environ;
 static unsigned long ms() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (unsigned long)t.tv_sec*1000+t.tv_nsec/1000000; }
 static volatile sig_atomic_t running=1;
 static void stop(int) { running=0; }
+#if defined(NBT_FAVOURITE_CAPTURE) && defined(NBT_MANAGER_ONLY)   // NBTFoundry S24: never run
+static const char* L="-";
+#else
 static const char* L="/opt/sys/bin/LayerManagerControl";
+#endif
 static const char* capture="/dev/shmem/nbt-aa-favourite-frame.bmp";
 // Match the lean SSH capture environment; HMI's graphics preload is unnecessary for the CLI.
 static int lmCommand(const char* const* input) {
+#ifdef NBT_FAVOURITE_CAPTURE   // NBTFoundry S24
+ if(nbt::favcap::managed())return nbt::favcap::command(input);
+#endif
  std::vector<char*> args,env;
  for(int i=0;input[i];i++)args.push_back(const_cast<char*>(input[i]));args.push_back(NULL);
  for(char** e=environ;e&&*e;e++)if(strncmp(*e,"LD_PRELOAD=",11))env.push_back(*e);env.push_back(NULL);
@@ -49,6 +59,9 @@ static int lmCommand(const char* const* input) {
 // lmCommand() does - posix_spawn - but let it write to a file we read afterwards.
 static int lmCapture(const char* const* input, const char* outPath, char* buf, size_t bufsz) {
  if (buf && bufsz) buf[0] = 0;
+#ifdef NBT_FAVOURITE_CAPTURE   // NBTFoundry S24
+ if (nbt::favcap::managed()) return 1;
+#endif
  std::vector<char*> args, env;
  for (int i = 0; input[i]; i++) args.push_back(const_cast<char*>(input[i]));
  args.push_back(NULL);
@@ -103,12 +116,18 @@ int favouriteOverlayRun(int argc,char** argv) {
  bool follow=argc>1&&!strcmp(argv[1],"follow");
  int seconds=follow?0:90,owner=follow&&argc>3?atoi(argv[3]):0;
  bool compatibility=argc>1&&!strcmp(argv[1],"probe-v3");
+#ifdef NBT_FAVOURITE_CAPTURE   // NBTFoundry S24
+ if(favcap::managed())compatibility=false;
+#endif
  int aa=1282; FILE* af=fopen("/dev/shmem/nbt-aad-surface","r");if(af){fscanf(af,"%d",&aa);fclose(af);}
  printf("[Favourites] overlay start: aa surface=%d follow=%d owner=%d\n", aa, (int)follow, owner);
  // 1280 is CarPlay's window and 1281 the volume pill, so only refuse the impossible values here: a silent
  // return cost a whole debugging round when the file said 1280 on this unit.
  if(aa<1280||aa>65535||aa==1283) { printf("[Favourites] refusing aa surface %d (need 1280..65535, not 1283)\n", aa); return 1; }
  char cmd[1024],line[256];int w=0,h=0;long long existing=0;
+#ifdef NBT_FAVOURITE_CAPTURE   // NBTFoundry S24
+ if(favcap::managed()&&!favcap::start(&w,&h))return 1;
+#endif
  char ask[16], grey[8192];
  snprintf(ask,sizeof(ask),"%d",aa);
  const char* aaArgs[]={L,"get","surface",ask,NULL};
@@ -187,6 +206,9 @@ int favouriteOverlayRun(int argc,char** argv) {
  int rect[4]={0,0,w,h};memset(pixels[0],0,(size_t)w*h*4);
  screen_post_window(win,buffers[0],1,rect,0);usleep(150000);
  snprintf(cmd,sizeof(cmd),"%s set surface 1283 source region 0 0 %d %d >/dev/null 2>&1; %s set surface 1283 destination region 0 0 %d %d >/dev/null 2>&1; %s set surface 1283 visibility 0 >/dev/null 2>&1",L,w,h,L,w,h,L);
+#ifdef NBT_FAVOURITE_CAPTURE   // NBTFoundry S24
+ if(favcap::managed())favcap::bar(false);else
+#endif
  system(cmd);
  int frame=0;bool shown=false,cached=false;
  nbt::FavouriteRetry retry;
@@ -339,7 +361,11 @@ int favouriteOverlayRun(int argc,char** argv) {
   }
   usleep(30000);
  }
- State s=state();if(s.overlay)order(false,aa);
+ State s=state();
+#ifdef NBT_FAVOURITE_CAPTURE   // NBTFoundry S24
+ if(favcap::managed())favcap::bar(false);else
+#endif
+ if(s.overlay)order(false,aa);
  else {snprintf(cmd,sizeof(cmd),"%s set surface 1283 visibility 0 >/dev/null 2>&1",L);system(cmd);}
  unlink(capture);screen_destroy_window(win);screen_destroy_context(ctx);puts("overlay stopped; AA retained");return 0;
 }
