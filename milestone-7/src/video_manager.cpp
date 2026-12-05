@@ -1068,6 +1068,9 @@ bool VideoManager::prepareForSession() {
         printf("[VideoManager] Android Auto phone connected: creating the screen window '%s' now\n", aaWindowId());
         if (!createWindow()) printf("[VideoManager] Error: screen window could not be created: video will stay black\n");
     }
+#ifdef NBT_SDK_VIDEO
+    if (SdkVideoHooks::active()) return SdkVideoHooks::prepare(*this);   // NBTFoundry seam S7: no mm-renderer link of ours
+#endif
     if (!mmr_cnx_) return false;
     pthread_mutex_lock(&decoder_mutex_);
     bool ok = true;

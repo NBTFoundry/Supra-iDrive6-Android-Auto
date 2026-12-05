@@ -182,6 +182,13 @@ bool SdkVideoHooks::open(VideoManager& v) {
     return ok;
 }
 
+bool SdkVideoHooks::prepare(VideoManager& v) {
+    pthread_mutex_lock(&v.decoder_mutex_);
+    const bool ok = open(v);
+    pthread_mutex_unlock(&v.decoder_mutex_);
+    return ok;
+}
+
 void SdkVideoHooks::close() {
     if (active()) g_sdk->close();
 }
