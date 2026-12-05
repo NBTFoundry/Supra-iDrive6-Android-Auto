@@ -10,6 +10,9 @@
 #include "audio/mic_feed.hpp"
 #endif
 #include "car_link_wifi.hpp"
+#ifdef NBT_CAR_PROFILE_SDK
+#include "car_profile_sdk.hpp"
+#endif
 #include "nbt_paths_managed.hpp"
 #ifdef NBT_CLUSTER_AUTO
 #include "cluster/cluster_auto.hpp"

@@ -160,6 +160,9 @@ inline void displaySize(int& w, int& h) {
     w = h = 0;
     const char* e = getenv("NBT_DISPLAY_SIZE");          // host tests / manual override of the probe
     if (e && *e) { if (sscanf(e, "%dx%d", &w, &h) != 2) w = h = 0; return; }
+#ifdef NBT_CAR_PROFILE_SDK
+    return carProfileDisplaySize(w, h);   // NBTFoundry seam S21: QNX Screen's display 0
+#endif
 #ifdef __QNX__
     FILE* p = popen("/opt/sys/bin/LayerManagerControl get screen 0 2>/dev/null", "r");
     if (!p) return;
@@ -200,6 +203,9 @@ inline CarConfig load() {
     int iw = 0, ih = 0;
     const char* forced = getenv("NBT_CARPLAY_INI");
     const char* paths[3] = { forced && *forced ? forced : NULL, kCarPlayIniPaths[0], kCarPlayIniPaths[1] };
+#ifdef NBT_CAR_PROFILE_SDK
+    if (carProfileFromSdk(forced, c, iw, ih)) {} else   // NBTFoundry seam S21: carplay.ini through the SDK
+#endif
     for (int i = 0; i < 3; ++i) {
         if (!paths[i]) continue;
         CarConfig t = c;
