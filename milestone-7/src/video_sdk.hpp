@@ -76,6 +76,9 @@ public:
 #endif
     static void make();
     static bool open(VideoManager& v);
+    // A phone connected (prepareForSession): the decoder opens on the window, whatever NBT-AAD's own renderer
+    // connection (none in the manager-only build, where 0.7.0 so never opened one: a black picture).
+    static bool prepare(VideoManager& v);
     static void close();
     static void restart();
     static bool config(const uint8_t* data, size_t length);
