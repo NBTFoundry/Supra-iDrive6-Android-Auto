@@ -9,6 +9,7 @@
 #ifdef NBT_MIC_FEED
 #include "audio/mic_feed.hpp"
 #endif
+#include "car_link_wifi.hpp"
 #include "nbt_paths_managed.hpp"
 #ifdef NBT_CLUSTER_AUTO
 #include "cluster/cluster_auto.hpp"
@@ -35,6 +36,7 @@
 #ifdef NBT_SOMEIP_LINK
 #include "cluster/someip_link.hpp"
 #endif
+#include "car_link_managed.hpp"
 #ifdef NBT_MOST_BRIDGE
 #include "most/bridge.hpp"
 #endif
