@@ -30,6 +30,9 @@
 #ifdef NBT_AUDIO_ROUTE_SDK
 #include "audio/audio_route_sdk.hpp"
 #endif
+#ifdef NBT_FAVOURITE_CAPTURE
+#include "favourite_capture.hpp"
+#endif
 #ifdef NBT_SDK_VIDEO
 #include "video_sdk.hpp"
 #endif
