@@ -3,6 +3,7 @@
 #include "cluster/nav_core.hpp"
 #include "nbt_env.hpp"
 #include "nbt_paths.hpp"
+#include "route_managed.hpp"   // NBTFoundry seam S22
 
 #include <errno.h>
 #include <fcntl.h>
@@ -806,9 +807,9 @@ void KombiNav::tick(double now) {
     bool factory = false;
     if (yield_enabled_) {
         pthread_mutex_lock(&watch_mu_);
-        factory = watch_.active();
+        factory = NBT_ROUTE_ACTIVE(watch_);   // NBTFoundry seam S22
         if (factory && guidance && m.has_status && !prev_guidance_) {
-            watch_.release();
+            NBT_ROUTE_RELEASE(watch_);
             factory = false;
             printf("[KombiNav] iDrive-route yield released: new Android Auto route\n");
         }
@@ -944,6 +945,9 @@ pid_t spawnPopen(FILE** fp_out, std::string& why) {
 } // namespace
 
 void KombiNav::startWatch(double now) {
+#ifdef NBT_ROUTE_MANAGED
+    return routewatch::begin();   // NBTFoundry seam S22: the car data instead of sloginfo
+#endif
     if (watch_pid_ > 0) {
         int st;
         if (waitpid(watch_pid_, &st, WNOHANG) != watch_pid_) return;   // still running

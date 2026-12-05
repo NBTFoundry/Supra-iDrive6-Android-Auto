@@ -9,9 +9,7 @@
 #include "volume_osd.hpp"
 #include "screen_video.h"
 #include "volume.hpp"
-#ifdef NBT_MANAGED_PANEL
 #include "panel_managed.hpp"   // NBTFoundry seam S11
-#endif
 
 #include <errno.h>
 #include <stdio.h>
@@ -224,7 +222,7 @@ void VolumeOsd::loop() {
         printf("[VolOsd] surface %d: NBT Manager puts it on top of the picture\n", kSurfaceId);
     }
 #endif
-    for (int tries = 0; running_ && !surfaceReady_ && tries < 10; ++tries) {
+    for (int tries = 0; NBT_LM_DIRECT && running_ && !surfaceReady_ && tries < 10; ++tries) {   // NBTFoundry S11
         usleep(300 * 1000);
         const long long native = lmSetupPillSurface(kSurfaceId, L.pw, L.ph);
         if (native > 0 && native != 4294967295LL) {

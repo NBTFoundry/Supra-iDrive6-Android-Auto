@@ -7,6 +7,7 @@
 #include "mmr_launch.hpp"
 #include "mmr_pps.hpp"
 #include "frame_queue.hpp"
+#include "panel_managed.hpp"   // NBTFoundry seam S11 (NBT_LM_DIRECT)
 #include <stdint.h>
 #include <stddef.h>
 #include <pthread.h>
@@ -78,7 +79,7 @@ public:
     // factory geometry restored on every hide, CarPlay's layer 0x800d0000 fixed up on every show).
     static int aaSurface();
     static const char* aaWindowId();
-    static bool sharesCarPlaySurface() { return aaSurface() == 1280; }
+    static bool sharesCarPlaySurface() { return NBT_LM_DIRECT && aaSurface() == 1280; }   // NBTFoundry seam S11
     // Main loop, every tick: the surface only exists once one of our windows has posted, so a show that ran before
     // that found nothing to show. Re-applies the current visibility the first time the surface is there, and logs
     // LayerManager's view of it and of the Android Auto layer once Android Auto has been on screen with frames.

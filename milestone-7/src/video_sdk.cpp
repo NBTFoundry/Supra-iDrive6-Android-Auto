@@ -135,9 +135,12 @@ bool g_active = false;
 uint32_t g_retryMs = 0;   // main loop: the next try at a lost pipeline
 const uint32_t kRetryMs = 2000;
 
-void make() {
+void makeOnce() {
     g_sdk = SdkVideo::wanted() ? new (std::nothrow) SdkVideo() : NULL;
     g_active = g_sdk != NULL;
+#ifdef NBT_MANAGER_ONLY
+    if (!g_active) abort();   // only the SDK's decoder exists in this build
+#endif
     printf("[SdkVideo] video decoder: %s\n",
            g_active ? "the NBT App SDK's (NBT_VIDEO_DECODER=aad: NBT-AAD's own)" : "NBT-AAD's own (NBT_VIDEO_DECODER=aad)");
 }
@@ -155,10 +158,16 @@ void SdkVideoHooks::newWindow(VideoManager& v) {
     ++v.decoder_gen_;
 }
 
+void SdkVideoHooks::make() {
+    pthread_once(&g_once, makeOnce);
+}
+
+#ifndef NBT_MANAGER_ONLY
 bool SdkVideoHooks::active() {
-    pthread_once(&g_once, make);
+    make();
     return g_active;
 }
+#endif
 
 bool SdkVideoHooks::open(VideoManager& v) {
     if (!active()) return false;

@@ -131,10 +131,12 @@
 #include "cluster/ric_media.hpp"
 #include "cluster/ric_list_client.hpp"
 #include "gesture_sniff.hpp"
-#ifdef NBT_MANAGER_ONLY
 #include "nbt_manager_only.hpp"   // NBTFoundry seam S17
+#ifdef NBT_MANAGER_ONLY
+#include "usb_managed.hpp"   // NBTFoundry seam S16
 #endif
 #include "car_link_managed.hpp"   // NBTFoundry seams S18-S20
+#include "route_managed.hpp"   // NBTFoundry seam S22
 #include <termios.h>
 
 #include <stdio.h>
@@ -513,6 +515,9 @@ static void* ctlThread(void*) {
                 printf("[Ctl] 'hide' from the iDrive app (no reason given: older app).\n");
             g_hideReq = 1;
         }
+#ifdef NBT_ROUTE_MANAGED
+        else if (nbt::routewatch::word(buf)) {}   // NBTFoundry seam S22
+#endif
         else printf("[Ctl] unknown request '%s' ignored.\n", buf);
     }
     return NULL;
@@ -673,7 +678,11 @@ static void probeStatusFacts(uint32_t now) {
         loggedWfd = s_statusFacts.wfd;
         printf("[Status] wifi-direct usable=%d (%s)\n", s_statusFacts.wfd, why.c_str());
     }
+#ifdef NBT_MANAGER_ONLY
+    s_statusFacts.usb = nbt::UsbManaged::granted() ? 1 : 0;   // NBTFoundry seam S16: the manager's, not io-usb
+#else
     s_statusFacts.usb = access("/dev/io-usb", F_OK) == 0 ? 1 : 0;
+#endif
 }
 static uint32_t monoSecs();
 static const char* const kHintFile = "/dev/shmem/nbt-aad-hint";
@@ -1110,7 +1119,7 @@ static void recoverWifiPath(const char* why) {
         g_wfdOwnTried = 0;
         printf("[WfdOwn] %s: nbt-aad's passphrase is set again before the next phone link\n", why);
     }
-    if (nbt::envFlag("NBT_KEEP_PF") != 1) {
+    if (NBT_PF_ALLOWED && nbt::envFlag("NBT_KEEP_PF") != 1) {   // NBTFoundry seam S17
         int rc = system("pfctl -d");
         printf("[Wireless] %s: 'pfctl -d' returned %d (%s)\n", why, rc,
                rc == 0 ? "the packet filter was ON again and is now off" : "packet filter already off");
@@ -2449,7 +2458,7 @@ int main(int argc, char* argv[]) {
     }
     // pf_aa built in (src/pf_aa_embed.cpp): nbt-aad --pf-install | --pf-check | --pf-uninstall [--pf/--env/--backup f].
     // Before any of the daemon's start-up (log redirection, control port), so it never starts a second daemon.
-    if (argc > 1 && !strncmp(argv[1], "--pf-", 5)) {
+    if (NBT_PF_ALLOWED && argc > 1 && !strncmp(argv[1], "--pf-", 5)) {   // NBTFoundry seam S17
         static char mode[32];
         snprintf(mode, sizeof(mode), "--%s", argv[1] + 5);
         // nbt-aad.env and pf.bak live in the conf dir (nbt_paths.hpp): handed to pf_aa ahead of the caller's own
@@ -2536,8 +2545,8 @@ int main(int argc, char* argv[]) {
 
     // Drop the packet filter so the phone can reach the stock AA port (5277) on uap0, unless the PF rules are in
     // place (NBT_KEEP_PF=1, or installed automatically just now: pfAutoInstall).
-    if (nbt::envFlag("NBT_KEEP_PF") != 1 && nbt::wirelessEnabled()) pfAutoInstall();
-    if (nbt::envFlag("NBT_KEEP_PF") == 1) {
+    if (NBT_PF_ALLOWED && nbt::envFlag("NBT_KEEP_PF") != 1 && nbt::wirelessEnabled()) pfAutoInstall();
+    if (!NBT_PF_ALLOWED || nbt::envFlag("NBT_KEEP_PF") == 1) {   // NBTFoundry seam S17
         printf("[Main] NBT_KEEP_PF=1: leaving packet filter untouched.\n");
     } else {
         int rc = system("pfctl -d");
@@ -3078,7 +3087,8 @@ int main(int argc, char* argv[]) {
         // NBT_CP_LIVE_RETUNE=0 disables. Not car-verified.
         bool cp_shows = false;
         if (overlay_on || !act || g_favouritePeek) cp_1280_last = -1;
-        else if (cpLiveRetune() && video.hasWindow() && (++cp_live_ticks % 8) == 0 && !video.decoderInCarPlayMode()) {
+        else if (NBT_LM_DIRECT && cpLiveRetune() && video.hasWindow() && (++cp_live_ticks % 8) == 0 &&   // NBTFoundry S11
+                 !video.decoderInCarPlayMode()) {
             int v = nbt::VideoManager::surface1280Visible();
             cp_shows = v == 1 && (nbt::VideoManager::sharesCarPlaySurface() || cp_1280_last == 0);
             cp_1280_last = v;
@@ -3218,7 +3228,7 @@ int main(int argc, char* argv[]) {
             }
             // Window/LayerManager dump ~8 s in: opt-in now (NBT_DIAG=1). Its `cat /dev/screen/<pid>/*/*` pulled ~200
             // lines of screen/slog output into the log right where the Toyota-icon and reverse tests start.
-            if (active_ticks == 32 && !diag_done && getenv("NBT_DIAG")) {   // ~8 s in
+            if (NBT_LM_DIRECT && active_ticks == 32 && !diag_done && getenv("NBT_DIAG")) {   // ~8 s in; NBTFoundry S11
                 diag_done = true;
                 pthread_t dt;
                 if (pthread_create(&dt, NULL, &diagThread, NULL) == 0) pthread_detach(dt);

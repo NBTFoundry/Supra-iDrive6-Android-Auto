@@ -78,6 +78,11 @@ bool UsbManaged::managed() {
 }
 #endif
 
+bool UsbManaged::granted() {
+    pthread_once(&g_once, setup);
+    return g_accessory != NULL;
+}
+
 bool UsbManaged::start(UsbDirect*) {
     pthread_once(&g_once, setup);
     if (!g_accessory) {

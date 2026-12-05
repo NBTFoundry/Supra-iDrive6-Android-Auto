@@ -588,6 +588,9 @@ void VideoManager::stop() {
     sink_.buf = NULL;
     // Last: the renderer we (or an earlier nbt-aad) started, once nothing of ours uses it any more (context, mdev
     // and the window group its screen_writer drew into are gone). The head unit's own is left alone.
+#ifdef NBT_SDK_VIDEO
+    if (!SdkVideoHooks::active())   // NBTFoundry seam S7: the SDK starts and stops the renderer it needs
+#endif
     mmr_launch_.stop();
     is_initialized_ = false;
     printf("[VideoManager] Video sink destroyed (iDrive restored).\n");
