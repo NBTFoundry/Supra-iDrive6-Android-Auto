@@ -1558,7 +1558,7 @@ static void* wirelessThread(void*) {
         // failures rotate through the others. NBT_WPP_MODE=0/1/2 pins one.
         static int s_fails = 0;
         static const int kOrder[3] = { 2, 0, 1 };
-        int mode = kOrder[s_fails % 3];
+        int mode = NBT_WIFI_RETRY_MODE(kOrder, s_fails);   // NBTFoundry seam S25
         const char* me = getenv("NBT_WPP_MODE");
         if (me && *me) mode = atoi(me);
         logStations("before handshake");
@@ -1575,6 +1575,7 @@ static void* wirelessThread(void*) {
         if (!ok && !pinned) noteSppDirection(dev, nbt::lastLinkSpokeWpp());
         if (ok) {
             s_fails = 0;
+            NBT_WIFI_RETRY_ACCEPTED();   // NBTFoundry seam S25
             // Keep the Bluetooth link open and serviced (ping replies, repeated AP info requests) for
             // as long as the phone wants it: closing it early makes the phone abort the wireless setup.
             bool everActive = false;   // the wireless phone connected (a USB session does not count)
@@ -1616,10 +1617,11 @@ static void* wirelessThread(void*) {
             // few seconds before counting this as a "never joined" try.
             if (toUsb) continue;       // not a failed wireless try: no recovery, no passphrase rotation
             const int joinWait = wifiJoinWaitS();
-            for (int w = 0; !everActive && g_running && w < joinWait * 5; ++w) {
+            for (int w = 0; !everActive && g_running && w < joinWait * 5 && NBT_WIFI_RETRY_WAITING(); ++w) {   // NBTFoundry seam S25
                 if (wirelessSessionActive()) everActive = true;
                 else usleep(200000);
             }
+            NBT_WIFI_RETRY_RESULT(mode, everActive);   // NBTFoundry seam S25
             if (!everActive) {
                 ++g_noJoinRun;
                 printf("[Wireless] phone did not connect within %d s of closing Bluetooth (%d of %d in a row before iDrive "
@@ -1650,7 +1652,7 @@ static void* wirelessThread(void*) {
             ++s_fails;
             // The phone closed a link that was already open without accepting the Wi-Fi start.
             // Drop and re-add the Android Auto Bluetooth service so the next try is a fresh registration.
-            if (g_btMgr) g_btMgr->requestSppBounce();
+            if (g_btMgr && NBT_WIFI_RETRY_BOUNCE()) g_btMgr->requestSppBounce();   // NBTFoundry seam S25
             sleep(2);
         }
     }
