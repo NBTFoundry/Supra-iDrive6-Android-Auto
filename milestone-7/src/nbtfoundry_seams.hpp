@@ -46,5 +46,6 @@
 #ifdef NBT_MOST_BRIDGE
 #include "most/bridge.hpp"
 #endif
+#include "wifi_retry.hpp"
 #endif
 #endif

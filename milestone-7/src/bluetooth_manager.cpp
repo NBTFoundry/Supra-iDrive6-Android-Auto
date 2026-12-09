@@ -215,6 +215,7 @@ void onGapData(DsiClient* c, uint32_t type, uint32_t id, uint32_t, const uint8_t
         if (sppRequestHolds(svc)) {        // only the Android Auto serial link holds re-registration, not A2DP/HFP
             g_askSeen = true;
             g_askAt = nowSec;
+            NBT_WIFI_RETRY_ASKED(id == kInfServiceRequest);   // NBTFoundry seam S25
         }
         if (id != kInfServiceRequestError && g_dirMode != 0) g_dir.onPhoneRequest(svc, nowSec);
         pthread_mutex_unlock(&g_dirMx);
