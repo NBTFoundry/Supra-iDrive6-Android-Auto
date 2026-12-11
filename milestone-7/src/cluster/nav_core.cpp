@@ -796,6 +796,9 @@ void KombiNav::worker() {
     }
     while (!quitting(this)) {
         tick(monoS());
+#ifdef NBT_CLUSTER_PROBE
+        if (ClusterProbeHooks::active()) { usleep(20000); continue; }   // NBTFoundry: the test-only probe's pace
+#endif
         for (double t = 0; t < kTickS && !quitting(this); t += 0.05) usleep(50000);
     }
     if (client_) client_->setTimeoutMs(1500);   // Force Stop sends SIGKILL 10 s after 'quit': keep the exit clear short
@@ -896,6 +899,9 @@ void KombiNav::tick(double now) {
         markShown(false, true);
         return;
     }
+#ifdef NBT_CLUSTER_PROBE
+    if (ClusterProbeHooks::tick(display_, client_ != NULL, now)) { markShown(core_->sentAny()); return; }   // NBTFoundry
+#endif
     NavView v;
     const NavView* pv = NULL;
     const char* why = "guidance ended";

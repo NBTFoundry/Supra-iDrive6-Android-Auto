@@ -47,5 +47,8 @@
 #include "most/bridge.hpp"
 #endif
 #include "wifi_retry.hpp"
+#ifdef NBT_CLUSTER_PROBE
+#include "cluster/cluster_probe.hpp"
+#endif
 #endif
 #endif

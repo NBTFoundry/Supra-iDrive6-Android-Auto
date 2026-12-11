@@ -60,6 +60,7 @@ public:
     bool sentAny() const { return sent_any_; }
 
 private:
+    friend class ClusterProbe;   // NBTFoundry: the test-only cluster probe (cluster/cluster_probe.cpp)
     KombiClient::Result sendLogged(const char* label, const std::vector<Frame>& frames, bool quiet);
     Result send(const char* label, const std::vector<Frame>& frames, bool quiet = false);
     Result feed(const NavView& v, double now, bool force);
