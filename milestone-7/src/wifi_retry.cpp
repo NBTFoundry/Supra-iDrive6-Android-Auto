@@ -9,6 +9,7 @@
 #include "spp_rereg.hpp"
 
 #include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -22,7 +23,12 @@ unsigned g_asks = 0;    // the phone's requests for the link (Bluetooth thread; 
 unsigned g_seen = 0;    // ... counted when it accepted the Wi-Fi start (wireless thread)
 bool g_told = false;    // this wait's early end logged
 bool g_early = false;   // this wait ended because the phone asked again
-int g_learned = -2;     // -2 not read yet, -1 none, else the variant (wireless thread)
+pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
+int g_learned = -2;     // -2 not read yet, -1 none, else the variant (under g_mx)
+PendingJoin g_pending = { false, -1, 0 }; // deferred try after waiting() ended early (under g_mx)
+uint32_t g_tcpConnectGen = 0;             // incremented on every TCP connect (under g_mx)
+uint32_t g_acceptTcpGen = 0;              // snapshot of g_tcpConnectGen at accepted() (under g_mx)
+bool g_tcpConnected = false;              // consumed by wirelessThread to reset apNoJoin (under g_mx)
 // This try's link (wireless thread: the handshake and the link's service run there).
 bool g_phoneStarted = false;   // the phone sent its own WifiStartRequest
 bool g_infoAsked = false;      // ... and asked for the Wi-Fi details after it
@@ -36,7 +42,7 @@ uint32_t monoSec() {
     return (uint32_t)ts.tv_sec;
 }
 
-int learned() {
+int learnedLocked() {
     if (g_learned == -2) {
         g_learned = -1;
         const FilePath path = dataFile(kModeFile);
@@ -51,6 +57,22 @@ int learned() {
                    path.c_str());
     }
     return g_learned;
+}
+
+void saveLearnedLocked(int m) {
+    if (m < 0 || m > 2 || m == learnedLocked()) return;
+    g_learned = m;
+    makeDataDir();
+    const FilePath path = dataFile(kModeFile);
+    FILE* f = fopen(path.c_str(), "w");
+    if (!f) {
+        printf("[Wireless] could not save %s: %s\n", path.c_str(), strerror(errno));
+        return;
+    }
+    fprintf(f, "%d\n", m);
+    fclose(f);
+    printf("[Wireless] the phone connected after handshake variant %d: it is tried first from now on (%s)\n", m,
+           path.c_str());
 }
 
 }  // namespace
@@ -71,7 +93,10 @@ int pickMode(const int order[3], int fails, int learned) {
 int mode(const int order[3], int fails) {
     g_phoneStarted = false;
     g_infoAsked = false;
-    return pickMode(order, fails, learned());
+    pthread_mutex_lock(&g_mx);
+    const int l = learnedLocked();
+    pthread_mutex_unlock(&g_mx);
+    return pickMode(order, fails, l);
 }
 
 void phoneStarted() { g_phoneStarted = true; }
@@ -81,6 +106,10 @@ void infoAsked() {
 }
 
 void accepted() {
+    pthread_mutex_lock(&g_mx);
+    g_acceptTcpGen = g_tcpConnectGen;
+    g_pending.active = false;
+    pthread_mutex_unlock(&g_mx);
     g_seen = asks();
     g_told = false;
     g_early = false;
@@ -101,19 +130,72 @@ bool waiting() {
 bool waitedOut() { return !g_early; }
 
 void result(int mode, bool connected) {
-    if (!connected || mode < 0 || mode > 2 || mode == learned()) return;
-    g_learned = mode;
-    makeDataDir();
-    const FilePath path = dataFile(kModeFile);
-    FILE* f = fopen(path.c_str(), "w");
-    if (!f) {
-        printf("[Wireless] could not save %s: %s\n", path.c_str(), strerror(errno));
-        return;
+    if (!connected) return;
+    pthread_mutex_lock(&g_mx);
+    saveLearnedLocked(mode);
+    pthread_mutex_unlock(&g_mx);
+}
+
+PendingOutcome settlePendingRule(PendingJoin* pending, bool spokeWpp, uint32_t now, int joinWaitSec) {
+    if (!pending || !pending->active) return kPendingNone;
+    if (joinWaitSec > 0 && (uint32_t)(now - pending->closedAt) >= (uint32_t)joinWaitSec) {
+        pending->active = false;
+        return kPendingTimedOut;
     }
-    fprintf(f, "%d\n", mode);
-    fclose(f);
-    printf("[Wireless] the phone connected after handshake variant %d: it is tried first from now on (%s)\n", mode,
-           path.c_str());
+    if (spokeWpp) {
+        pending->active = false;
+        return kPendingSuperseded;
+    }
+    return kPendingNone;
+}
+
+void connected() {
+    pthread_mutex_lock(&g_mx);
+    ++g_tcpConnectGen;
+    g_tcpConnected = true;
+    if (g_pending.active) {
+        const int m = g_pending.mode;
+        g_pending.active = false;
+        saveLearnedLocked(m);
+    }
+    pthread_mutex_unlock(&g_mx);
+}
+
+bool consumeConnected() {
+    pthread_mutex_lock(&g_mx);
+    const bool had = g_tcpConnected;
+    g_tcpConnected = false;
+    pthread_mutex_unlock(&g_mx);
+    return had;
+}
+
+bool defer(int mode) {
+    pthread_mutex_lock(&g_mx);
+    if (g_tcpConnectGen != g_acceptTcpGen) {
+        g_pending.active = false;
+        saveLearnedLocked(mode);
+        pthread_mutex_unlock(&g_mx);
+        return true;
+    }
+    const uint32_t now = monoSec();
+    g_pending.active = true;
+    g_pending.mode = mode;
+    g_pending.closedAt = now ? now : 1;
+    pthread_mutex_unlock(&g_mx);
+    return false;
+}
+
+PendingOutcome takeSettled(int joinWaitSec, bool spokeWpp) {
+    pthread_mutex_lock(&g_mx);
+    const PendingOutcome out = settlePendingRule(&g_pending, spokeWpp, monoSec(), joinWaitSec);
+    pthread_mutex_unlock(&g_mx);
+    return out;
+}
+
+void cancelPending() {
+    pthread_mutex_lock(&g_mx);
+    g_pending.active = false;
+    pthread_mutex_unlock(&g_mx);
 }
 
 Bounce bounceRule(bool phoneStartedOnly, bool asking, uint32_t* heldSince, uint32_t now, int capSec) {
