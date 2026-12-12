@@ -5,16 +5,27 @@
 // new Bluetooth link every second or two); the car can only answer each one at once and change nothing between them:
 //  - After the phone accepted the Wi-Fi start and closed Bluetooth, the wait for its TCP connection (up to
 //    NBT_WIFI_JOIN_WAIT_S, 20 s) ends as soon as the phone asks for the Android Auto Bluetooth link again: it gave
-//    that try up. The TCP listener still takes a connection that comes later.
+//    that try up. The TCP listener still takes a connection that comes later: a wait ended so is not a "did not
+//    connect" for the listener's recovery (no re-created listener under a phone that is joining the Wi-Fi).
 //  - The handshake variant (wireless_setup.hpp: legacy, version-first, proactive) after which a phone last connected
 //    is tried first, remembered in <data dir>/wpp-mode; NBT-AAD's order follows on failures. NBT_WPP_MODE still pins.
 //  - A failed handshake does not re-register the Bluetooth service while the phone is asking (its next try would meet
-//    a service being removed): the idle loop's hold decides then, as for every other re-registration
-//    (NBT_SPP_REREG_HOLD_S=0: no hold, re-registered at once as before).
-// Without NBT_WIFI_RETRY, NBT-AAD's own behaviour. Host-tested in nf-android-auto (tests/wifi_retry_test.cpp).
+//    a service being removed), with two exceptions:
+//     . the phone started the wireless setup itself on that link (its own WifiStartRequest: Android Auto's
+//       phone-initiated start, which a phone that was projecting when the link went away uses) and did not go on to
+//       ask for the Wi-Fi details: it keeps that start of its own, link after link, until the service is registered
+//       again; then it takes the car's start (nf-android-auto issue 2, an F36: one session, then every reconnect
+//       failed so; NBT-AAD's own rule, a re-registration after every failed handshake, reconnected in about 30 s);
+//     . the hold has lasted kSppHoldCapSec (60 s) over failed handshakes: the idle loop's cap, which never runs when
+//       the phone opens its next link within the 2 s after a failure.
+//    NBT_SPP_REREG_HOLD_S=0: no hold, re-registered at once as before.
+// Without NBT_WIFI_RETRY, NBT-AAD's own behaviour. Host-tested in nf-android-auto (tests/wifi_retry_test.cpp,
+// tests/wifi_reconnect_test.cpp).
 #ifndef NBT_WIFI_RETRY_HPP
 #define NBT_WIFI_RETRY_HPP
 #ifdef NBT_WIFI_RETRY
+
+#include <stdint.h>
 
 namespace nbt {
 namespace wifiretry {
@@ -24,15 +35,33 @@ void asked();
 // Pure: the variant of try `fails` (0 = the first), `order` NBT-AAD's rotation, `learned` the variant after which a
 // phone last connected (-1: none): `learned` first, then `order` without it.
 int pickMode(const int order[3], int fails, int learned);
-// Wireless thread: the variant of this try, with what <data dir>/wpp-mode holds (read once).
+// Wireless thread, once per try (a new link): the variant of this try, with what <data dir>/wpp-mode holds (read
+// once). What the phone did on the last link is forgotten here.
 int mode(const int order[3], int fails);
+// wireless_setup.cpp, on the link of this try: the phone sent its own WifiStartRequest; it asked for the Wi-Fi details.
+void phoneStarted();
+void infoAsked();
 // The phone accepted the Wi-Fi start: a request for the Bluetooth link from now on ends the wait.
 void accepted();
 // While waiting for the phone's TCP connection: false once the phone asked for the Bluetooth link again.
 bool waiting();
+// After that wait: true when it ran its whole length (the phone did not come back meanwhile).
+bool waitedOut();
 // After the wait, `connected` when the phone's session came up: the variant is remembered then.
 void result(int mode, bool connected);
-// After a failed handshake: whether to re-register the Bluetooth service now (not while the phone is asking).
+
+// Why a failed handshake re-registers the Bluetooth service, or not.
+enum Bounce {
+    kBounceFree,          // the phone is not asking: re-registered (NBT-AAD's own rule)
+    kBounceHeld,          // it is asking: left registered
+    kBounceCapped,        // ... for kSppHoldCapSec already: re-registered anyway
+    kBouncePhoneStarted,  // it started the setup itself and did not take the car's answer: re-registered
+};
+// Pure: the rule. `phoneStartedOnly`: the phone sent its own WifiStartRequest on the failed link and did not ask for
+// the Wi-Fi details after it; `asking`: sppPhoneAsking(); `*heldSince`: when this hold over failed handshakes began
+// (0: none), updated; `now`, `capSec`: monotonic seconds, the cap (kSppHoldCapSec).
+Bounce bounceRule(bool phoneStartedOnly, bool asking, uint32_t* heldSince, uint32_t now, int capSec);
+// After a failed handshake: whether to re-register the Bluetooth service now (bounceRule with this link's facts).
 bool bounce();
 
 }  // namespace wifiretry
@@ -43,8 +72,11 @@ bool bounce();
         if (yes) nbt::wifiretry::asked(); \
     } while (0)
 #define NBT_WIFI_RETRY_MODE(order, fails) nbt::wifiretry::mode(order, fails)
+#define NBT_WIFI_RETRY_PHONE_START() nbt::wifiretry::phoneStarted()
+#define NBT_WIFI_RETRY_INFO_ASKED() nbt::wifiretry::infoAsked()
 #define NBT_WIFI_RETRY_ACCEPTED() nbt::wifiretry::accepted()
 #define NBT_WIFI_RETRY_WAITING() nbt::wifiretry::waiting()
+#define NBT_WIFI_RETRY_WAITED_OUT() nbt::wifiretry::waitedOut()
 #define NBT_WIFI_RETRY_RESULT(mode, connected) nbt::wifiretry::result(mode, connected)
 #define NBT_WIFI_RETRY_BOUNCE() nbt::wifiretry::bounce()
 
@@ -54,10 +86,17 @@ bool bounce();
     do { \
     } while (0)
 #define NBT_WIFI_RETRY_MODE(order, fails) (order)[(fails) % 3]
+#define NBT_WIFI_RETRY_PHONE_START() \
+    do { \
+    } while (0)
+#define NBT_WIFI_RETRY_INFO_ASKED() \
+    do { \
+    } while (0)
 #define NBT_WIFI_RETRY_ACCEPTED() \
     do { \
     } while (0)
 #define NBT_WIFI_RETRY_WAITING() true
+#define NBT_WIFI_RETRY_WAITED_OUT() true
 #define NBT_WIFI_RETRY_RESULT(mode, connected) \
     do { \
     } while (0)
