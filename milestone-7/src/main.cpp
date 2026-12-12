@@ -609,7 +609,7 @@ static bool ctlClaimOrForward() {
 static uint16_t g_aaPort = 5277;
 static volatile int g_btLink = 0;              // wireless thread: phone's Bluetooth setup link (/dev/btspp0) is open
 static volatile uint32_t g_btIdleSince = 0;     // wireless thread: waiting for that link since (monoSecs; 0 = not waiting)
-static int g_noJoinRun = 0;                     // wireless thread: Wi-Fi handshakes in a row the phone never connected after
+static volatile int g_noJoinRun = 0;            // wireless thread: Wi-Fi handshakes in a row the phone never connected after
 static const int kNoJoinHintTries = 3;          // ... before iDrive says "forget the phone, pair again" (a slow join is not a bad pairing)
 // Seconds to wait for the phone's TCP connect after it closes Bluetooth having accepted the Wi-Fi details: joining
 // the hotspot and DHCP can take longer than the old 8 s (car log #341: the phone was still in the ARP table as
@@ -1249,6 +1249,33 @@ static void logWfdAp(const nbt::ApInfo& ap, const std::string& path, std::string
            ap.ssid.c_str(), path.c_str(), ap.key.c_str(), (unsigned)ap.key.size());
 }
 
+static void recordNoJoinFailure(int joinWait, bool waitedFull, const char* cfg, size_t apCount,
+                                const std::string& apPath, int& apNoJoin, int& apIdx) {
+    ++g_noJoinRun;
+    if (waitedFull) {
+        printf("[Wireless] phone did not connect within %d s of closing Bluetooth (%d of %d in a row before iDrive "
+               "suggests pairing again)\n", joinWait, (int)g_noJoinRun, kNoJoinHintTries);
+    } else {
+        printf("[Wireless] phone started another Android Auto Bluetooth handshake without connecting over Wi-Fi "
+               "(%d of %d in a row before iDrive suggests pairing again)\n", (int)g_noJoinRun, kNoJoinHintTries);
+    }
+    if (g_noJoinRun >= kNoJoinHintTries)
+        g_noJoinAt = monoSecs();   // iDrive: "Phone not on Wi-Fi: forget phone in car, pair again"
+    if (waitedFull) recoverWifiPath("phone took the Wi-Fi details but did not connect");
+    if (++apNoJoin >= 2) {
+        apNoJoin = 0;
+        if (!cfg && apCount > 1) {
+            printf("[Wireless] no TCP connection from the phone after 2 tries with the AP details from %s: "
+                   "trying the next passphrase candidate\n", apPath.c_str());
+            ++apIdx;
+        } else {
+            printf("[Wireless] no TCP connection from the phone after 2 tries with the AP details from %s "
+                   "(not proof of a wrong passphrase: a dead listener or the packet filter look the same)\n",
+                   apPath.c_str());
+        }
+    }
+}
+
 static void* wirelessThread(void*) {
     const char* pinned = getenv("NBT_BTSPP_DEV");
     if (pinned && !*pinned) pinned = NULL;
@@ -1260,6 +1287,8 @@ static void* wirelessThread(void*) {
     const char* cfg = getenv("NBT_AP_CFG");
     if (cfg && !*cfg) cfg = NULL;
     int apIdx = 0, apNoJoin = 0;
+    size_t lastApCount = 0;
+    std::string lastApPath;
     std::string apShown;
     const char* ifn = getenv("NBT_AP_IF");
     if (!ifn || !*ifn) ifn = "uap0";
@@ -1304,8 +1333,11 @@ static void* wirelessThread(void*) {
     uint32_t apCfgChecked = 0;
     bool usbHeld = false;       // a phone is on the USB cable (NBT_USB=1): wireless steps aside
     while (g_running) {
+        if (NBT_WIFI_RETRY_CONSUME_CONNECTED()) apNoJoin = 0;   // NBTFoundry seam S25
         // Nothing to do while a projection session is running; re-arm after it ends.
         if (g_sessionActive) { idleWait = false; g_btIdleSince = 0; sleep(1); continue; }
+        if (NBT_WIFI_RETRY_TAKE_SETTLED(wifiJoinWaitS(), false) == 1)   // NBTFoundry seam S25
+            recordNoJoinFailure(wifiJoinWaitS(), true, cfg, lastApCount, lastApPath, apNoJoin, apIdx);
 
         // Watch the access point while idle (every ~2 s): when it comes back after being off, the car was switched
         // off and on again under us -> refresh the firewall and the listener before the phone tries again.
@@ -1332,7 +1364,10 @@ static void* wirelessThread(void*) {
                                                  "wireless Android Auto available");
             usbHeld = usbPhone;
         }
-        if (usbPhone) { idleWait = false; g_btIdleSince = 0; usleep(500000); continue; }
+        if (usbPhone) {
+            NBT_WIFI_RETRY_CANCEL_PENDING();   // NBTFoundry seam S25
+            idleWait = false; g_btIdleSince = 0; usleep(500000); continue;
+        }
 
         // No Wi-Fi hotspot config: do not open the phone's Bluetooth links (we would only close them again) and do
         // not re-register the Bluetooth service; look for the config again every kApCfgRecheckSec.
@@ -1511,6 +1546,8 @@ static void* wirelessThread(void*) {
         const ApChoice& chosen = choices[(size_t)apIdx % apCount];
         nbt::ApInfo ap = chosen.ap;
         const std::string apPath = chosen.path;
+        lastApCount = apCount;
+        lastApPath = apPath;
         if (chosen.direct) {
             logWfdAp(ap, apPath, apShown);
         } else {
@@ -1571,6 +1608,12 @@ static void* wirelessThread(void*) {
             continue;
         }
         printf("[Wireless] handshake %s (mode %d)\n", ok ? "done: waiting for the phone to join the Wi-Fi and connect" : "FAILED", mode);
+        if (ok || nbt::lastLinkSpokeWpp()) {
+            if (NBT_WIFI_RETRY_CONSUME_CONNECTED()) apNoJoin = 0;   // NBTFoundry seam S25
+            const int settled = NBT_WIFI_RETRY_TAKE_SETTLED(wifiJoinWaitS(), true);   // NBTFoundry seam S25
+            if (settled != 0)
+                recordNoJoinFailure(wifiJoinWaitS(), settled == 1, cfg, lastApCount, lastApPath, apNoJoin, apIdx);
+        }
         if (!ok && !pinned) noteSppLinkEnd(dev, nbt::lastLinkSpokeWpp());
         if (!ok && !pinned) noteSppDirection(dev, nbt::lastLinkSpokeWpp());
         if (ok) {
@@ -1621,30 +1664,20 @@ static void* wirelessThread(void*) {
                 if (wirelessSessionActive()) everActive = true;
                 else usleep(200000);
             }
+            if (!everActive && wirelessSessionActive()) everActive = true;
+            if (!everActive && !NBT_WIFI_RETRY_WAITED_OUT()) {   // NBTFoundry seam S25
+                if (NBT_WIFI_RETRY_DEFER(mode)) {
+                    everActive = true;
+                } else {
+                    continue;
+                }
+            }
             NBT_WIFI_RETRY_RESULT(mode, everActive);   // NBTFoundry seam S25
             if (!everActive) {
-                ++g_noJoinRun;
-                printf("[Wireless] phone did not connect within %d s of closing Bluetooth (%d of %d in a row before iDrive "
-                       "suggests pairing again)\n", joinWait, g_noJoinRun, kNoJoinHintTries);
-                if (g_noJoinRun >= kNoJoinHintTries)
-                    g_noJoinAt = monoSecs();   // iDrive: "Phone not on Wi-Fi: forget phone in car, pair again"
-                if (NBT_WIFI_RETRY_WAITED_OUT()) recoverWifiPath("phone took the Wi-Fi details but did not connect");   // NBTFoundry seam S25
+                recordNoJoinFailure(joinWait, true, cfg, lastApCount, lastApPath, apNoJoin, apIdx);
             } else {
                 g_noJoinRun = 0;
-            }
-            if (everActive) {
                 apNoJoin = 0;
-            } else if (++apNoJoin >= 2) {
-                apNoJoin = 0;
-                if (!cfg && apCount > 1) {
-                    printf("[Wireless] no TCP connection from the phone after 2 tries with the AP details from %s: "
-                           "trying the next passphrase candidate\n", apPath.c_str());
-                    ++apIdx;
-                } else {
-                    printf("[Wireless] no TCP connection from the phone after 2 tries with the AP details from %s "
-                           "(not proof of a wrong passphrase: a dead listener or the packet filter look the same)\n",
-                           apPath.c_str());
-                }
             }
         } else {
             g_btLink = 0;
@@ -1866,6 +1899,8 @@ static void startSession(int client_fd, nbt::TcpServer* server, nbt::Transport t
     nbt::btResetRefusedRun();   // a working session ends any "car refused the phone" (coding) run
     g_noJoinAt = 0;
     g_noJoinRun = 0;
+    if (t == nbt::kTransportTcp) NBT_WIFI_RETRY_CONNECTED();   // NBTFoundry seam S25
+    else NBT_WIFI_RETRY_CANCEL_PENDING();   // NBTFoundry seam S25
     resetMedia("new session");
     if (server) server->markSessionActive();
     if (g_video && nbt::VideoManager::cpHandoff()) g_video->prepareForSession();   // decoder ready before frames

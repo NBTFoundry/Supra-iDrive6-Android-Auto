@@ -50,6 +50,32 @@ bool waitedOut();
 // After the wait, `connected` when the phone's session came up: the variant is remembered then.
 void result(int mode, bool connected);
 
+// Outcome of settling a deferred join check (when the phone's SPP request ended waiting() early).
+struct PendingJoin {
+    bool active;       // accepted try whose joinWait ended early on an SPP ServiceRequest
+    int mode;          // handshake variant of that try
+    uint32_t closedAt; // monotonic seconds when Bluetooth closed (0 stored as 1)
+};
+enum PendingOutcome {
+    kPendingNone = 0,
+    kPendingTimedOut = 1,   // joinWait elapsed with no TCP session -> count failure + recoverWifiPath
+    kPendingSuperseded = 2, // newer Android Auto WPP link spoke with no TCP session -> count failure
+};
+// Pure rule for deferred join settlement.
+PendingOutcome settlePendingRule(PendingJoin* pending, bool spokeWpp, uint32_t now, int joinWaitSec);
+
+// TCP session connected (kTransportTcp): remembers any deferred handshake variant and cancels pending timeout.
+void connected();
+// Consumes and clears the one-shot TCP-connected flag so wirelessThread can reset apNoJoin.
+bool consumeConnected();
+// Called after joinWait ends early without a session: returns true if TCP already connected since accepted();
+// otherwise records the try as pending and returns false so no failure is counted yet.
+bool defer(int mode);
+// Checks whether a pending deferred try timed out or was superseded by a new WPP link.
+PendingOutcome takeSettled(int joinWaitSec, bool spokeWpp);
+// Clears any pending deferred try (for example, USB handoff).
+void cancelPending();
+
 // Why a failed handshake re-registers the Bluetooth service, or not.
 enum Bounce {
     kBounceFree,          // the phone is not asking: re-registered (NBT-AAD's own rule)
@@ -78,6 +104,11 @@ bool bounce();
 #define NBT_WIFI_RETRY_WAITING() nbt::wifiretry::waiting()
 #define NBT_WIFI_RETRY_WAITED_OUT() nbt::wifiretry::waitedOut()
 #define NBT_WIFI_RETRY_RESULT(mode, connected) nbt::wifiretry::result(mode, connected)
+#define NBT_WIFI_RETRY_CONNECTED() nbt::wifiretry::connected()
+#define NBT_WIFI_RETRY_CONSUME_CONNECTED() nbt::wifiretry::consumeConnected()
+#define NBT_WIFI_RETRY_DEFER(mode) nbt::wifiretry::defer(mode)
+#define NBT_WIFI_RETRY_TAKE_SETTLED(joinWait, spokeWpp) ((int)nbt::wifiretry::takeSettled(joinWait, spokeWpp))
+#define NBT_WIFI_RETRY_CANCEL_PENDING() nbt::wifiretry::cancelPending()
 #define NBT_WIFI_RETRY_BOUNCE() nbt::wifiretry::bounce()
 
 #else
@@ -98,6 +129,15 @@ bool bounce();
 #define NBT_WIFI_RETRY_WAITING() true
 #define NBT_WIFI_RETRY_WAITED_OUT() true
 #define NBT_WIFI_RETRY_RESULT(mode, connected) \
+    do { \
+    } while (0)
+#define NBT_WIFI_RETRY_CONNECTED() \
+    do { \
+    } while (0)
+#define NBT_WIFI_RETRY_CONSUME_CONNECTED() false
+#define NBT_WIFI_RETRY_DEFER(mode) false
+#define NBT_WIFI_RETRY_TAKE_SETTLED(joinWait, spokeWpp) 0
+#define NBT_WIFI_RETRY_CANCEL_PENDING() \
     do { \
     } while (0)
 #define NBT_WIFI_RETRY_BOUNCE() true
