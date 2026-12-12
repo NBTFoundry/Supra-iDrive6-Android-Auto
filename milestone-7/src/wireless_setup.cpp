@@ -367,6 +367,7 @@ static int handleMsg(int fd, uint16_t id, const std::vector<uint8_t>& pl, const 
     printf("[Wireless] RX msg id=%u len=%u\n", id, (unsigned)pl.size());
     if (!pl.empty()) { if (nbt::logVerbose()) hexdump("   payload", &pl[0], pl.size()); printf("[Wireless]    fields:%s\n", wpp::describeFields(&pl[0], pl.size()).c_str()); }
     if (id == wpp::kWifiInfoRequest) {
+        NBT_WIFI_RETRY_INFO_ASKED();   // NBTFoundry seam S25
         std::vector<uint8_t> resp = wpp::buildInfoResponse(ap);
         printf("[Wireless] TX WifiInfoResponse ssid='%s' bssid='%s' security=%d\n",
                ap.ssid.c_str(), ap.bssid.c_str(), ap.security);
@@ -391,6 +392,7 @@ static int handleMsg(int fd, uint16_t id, const std::vector<uint8_t>& pl, const 
         return (have ? (st == 0 || st == 12) : true) ? 1 : 0;
     } else if (id == wpp::kWifiStartRequest) {
         // The phone can also start the exchange itself ("MD initiated"): confirm with ip/port/SUCCESS.
+        NBT_WIFI_RETRY_PHONE_START();   // NBTFoundry seam S25
         std::vector<uint8_t> p;
         wpp::putString(p, 1, ap.ip);
         wpp::putInt(p, 2, port);

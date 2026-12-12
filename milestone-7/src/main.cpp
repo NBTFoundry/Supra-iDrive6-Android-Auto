@@ -1628,7 +1628,7 @@ static void* wirelessThread(void*) {
                        "suggests pairing again)\n", joinWait, g_noJoinRun, kNoJoinHintTries);
                 if (g_noJoinRun >= kNoJoinHintTries)
                     g_noJoinAt = monoSecs();   // iDrive: "Phone not on Wi-Fi: forget phone in car, pair again"
-                recoverWifiPath("phone took the Wi-Fi details but did not connect");
+                if (NBT_WIFI_RETRY_WAITED_OUT()) recoverWifiPath("phone took the Wi-Fi details but did not connect");   // NBTFoundry seam S25
             } else {
                 g_noJoinRun = 0;
             }
